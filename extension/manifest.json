@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "CRM — conectare la device-uri",
+  "version": "1.1.0",
+  "description": "Deschide pagina device-ului în CRM (și când device-ul interzice afișarea în cadru), completează utilizatorul și parola și apasă butonul de conectare.",
+  "permissions": ["storage", "activeTab", "webRequest", "webRequestAuthProvider", "declarativeNetRequestWithHostAccess"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Conectare la device-uri", "default_popup": "popup.html" },
+  "content_scripts": [
+    { "matches": ["http://*/*", "https://*/*"], "js": ["bridge.js"], "run_at": "document_idle" },
+    { "matches": ["http://*/*", "https://*/*"], "js": ["fill.js"], "run_at": "document_idle", "all_frames": true }
+  ]
+}

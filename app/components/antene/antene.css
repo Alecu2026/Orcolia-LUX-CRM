@@ -1,0 +1,219 @@
+/*
+ * Harta antenelor (pagina „Antene”): aceleași reguli ca în moldovagaz pentru harta cu antene (marcaje, evantaiul de linii, cardurile din dreapta), restrânse la pagina asta (.antene).
+ * Variabilele de culoare vin din .integ (vezi ../integration/integration.css).
+ */
+@keyframes pulse {
+  70% { box-shadow: 0 0 0 7px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+.antene .mapwrap { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+/* ecran complet: harta singură pe tot ecranul (fără antet, bară de jos, margini); fără suport pentru ecranul complet al browserului (iPhone) acoperă pagina cu poziție fixă */
+.antene .mapwrap:fullscreen,
+.antene .mapwrap.map-pseudo { padding: 0; gap: 0; background: var(--surface); height: 100dvh !important; min-height: 0 !important; scroll-margin-top: 0; }
+.antene .mapwrap.map-pseudo { position: fixed; inset: 0; z-index: 3000; width: auto; }
+.antene .mapwrap:fullscreen .map-stage,
+.antene .mapwrap.map-pseudo .map-stage { min-height: 0; border: 0; border-radius: 0; }
+.antene .map-fs { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 2px; background: #fff; color: #1b2733; cursor: pointer; }
+.antene .map-fs:hover { background: #f4f4f4; }
+.antene .map-fs:focus-visible { outline: 2px solid #2166c0; outline-offset: -2px; }
+.antene .map-legend .map-x,
+.antene .gw-legend .map-x { top: 4px; right: 4px; }
+.antene .map-legend,
+.antene .gw-legend { padding-right: 26px; }
+.antene .map-bar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; }
+.antene .map-count { align-self: center; font-size: 13.5px; }
+.antene .map-stage { position: relative; isolation: isolate; flex: 1; min-height: 360px; border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--surface-2); }
+.antene .map-leaflet { position: absolute; inset: 0; z-index: 1; font: inherit; }
+.antene .map-points { position: absolute; left: 0; top: 0; z-index: 450; pointer-events: none; }
+.antene .map-tip { position: absolute; left: 0; top: 0; z-index: 700; pointer-events: none; max-width: 320px; padding: 5px 9px; border-radius: 8px; font-size: 12.5px; font-weight: 600; background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); box-shadow: var(--shadow); white-space: nowrap; }
+.antene .map-legend { position: absolute; left: 10px; bottom: 26px; z-index: 600; display: grid; gap: 3px; padding: 8px 10px; background: color-mix(in oklab, var(--surface) 92%, transparent); border: 1px solid var(--border); border-radius: 10px; font-size: 12px; max-width: min(340px, 70%); }
+.antene .map-leg-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; }
+.antene .map-dot { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.18); }
+.antene .map-empty { position: absolute; inset: 0; z-index: 650; display: grid; place-content: center; gap: 6px; text-align: center; padding: 20px; background: color-mix(in oklab, var(--surface) 82%, transparent); color: var(--muted); }
+.antene .map-empty strong { color: var(--text); font-size: 15px; }
+.antene .map-side { position: absolute; right: 10px; top: 10px; z-index: 720; width: min(380px, calc(100% - 20px)); max-height: calc(100% - 36px); overflow: visible; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.antene .map-side > * { pointer-events: auto; }
+.antene .map-side .map-popup,
+.antene .map-side .gw-panel { position: static; width: auto; max-height: none; bottom: auto; top: auto; right: auto; }
+.antene .map-fold { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.antene .map-fold-t { display: grid; min-width: 0; }
+.antene .map-fold-t .cell-main,
+.antene .map-fold-t .cell-sub { white-space: normal; overflow-wrap: anywhere; }
+.antene .map-fold-i { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border: 1px solid var(--border-strong); border-radius: 8px; font-size: 13px; color: var(--muted); }
+.antene .map-fold:hover .map-fold-i { color: var(--text); background: var(--surface-2); }
+.antene .map-popup { position: absolute; left: 0; top: 0; z-index: 720; width: 290px; padding: 10px 12px; border-radius: 12px; background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); box-shadow: var(--shadow); }
+.antene .map-x { position: absolute; right: 6px; top: 4px; border: 0; background: transparent; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; }
+.antene .map-x:hover { color: var(--text); }
+.antene .map-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.antene .map-btns a.btn { text-decoration: none; }
+.antene .leaflet-container { font: inherit; background: var(--surface-2); }
+.antene .leaflet-control-attribution { font-size: 10.5px; }
+@media (prefers-color-scheme: dark) {
+  .antene .leaflet-control-attribution { background: rgb(20 27 37 / 0.8) !important; color: #94a3b8; }
+  .antene .leaflet-control-attribution a { color: #8dbfff; }
+}
+@media (max-width: 640px) {
+  .antene .map-stage { min-height: 60dvh; }
+  .antene .map-stage .map-side { position: fixed; left: 8px; right: 8px; top: auto; bottom: max(8px, env(safe-area-inset-bottom)); width: auto; max-height: min(56dvh, calc(100dvh - 150px)); z-index: 2100; padding-bottom: 2px; }
+  .antene .map-side .map-popup,
+.antene .map-side .gw-panel { padding: 10px 12px; border-radius: 14px; }
+  .antene .map-stage .gw-panel {
+    position: fixed; left: 8px; right: 8px; top: auto; bottom: max(8px, env(safe-area-inset-bottom)); width: auto; max-height: 52dvh; overflow: auto;
+    transform: none !important; visibility: visible !important; z-index: 2100; padding: 12px 14px; border-radius: 14px; overscroll-behavior: contain;
+  }
+  .antene .map-stage .gw-panel { max-height: 68dvh; }
+  .antene .map-stage .map-side .gw-panel { position: static; left: auto; right: auto; bottom: auto; top: auto; width: auto; max-height: none; overflow: hidden; transform: none; }
+  .antene .map-popup .map-x,
+.antene .map-stage .gw-panel .map-x { width: 40px; height: 40px; right: 2px; top: 0; font-size: 26px; }
+  .antene .map-popup .cell-main { white-space: normal; overflow-wrap: anywhere; }
+  .antene .map-btns { gap: 8px; }
+  .antene .map-btns .btn,
+.antene .map-btns a.btn { min-height: 40px; display: inline-flex; align-items: center; }
+}
+.antene .gw-overlay { position: absolute; inset: 0; z-index: 460; pointer-events: none; overflow: hidden; }
+.antene .gw-pin { position: absolute; left: 0; top: 0; width: 24px; height: 24px; padding: 0; border: 0; background: transparent; cursor: pointer; pointer-events: auto; visibility: hidden; }
+.antene .gw-pin span { display: block; width: 18px; height: 18px; margin: 3px; border-radius: 4px; transform: rotate(45deg); border: 2.5px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.5); }
+.antene .gw-pin.gw-on span { background: #0ca30c; }
+.antene .gw-pin.gw-slow span { background: #fab219; }
+.antene .gw-pin.gw-off span { background: #d03b3b; }
+.antene .gw-pin.gw-sel span { outline: 3px solid #2a78d6; outline-offset: 2px; }
+.antene .gw-dot { display: inline-block; width: 10px; height: 10px; border-radius: 2px; transform: rotate(45deg); vertical-align: middle; margin-right: 3px; }
+.antene .gw-dot.gw-on { background: #0ca30c; }
+.antene .gw-dot.gw-slow { background: #fab219; }
+.antene .gw-dot.gw-off { background: #d03b3b; }
+.antene .gw-legend { position: absolute; right: 10px; top: 10px; z-index: 600; display: grid; gap: 3px; padding: 8px 10px; max-width: 240px; font-size: 12px; background: color-mix(in oklab, var(--surface) 92%, transparent); border: 1px solid var(--border); border-radius: 10px; }
+.antene .gw-leg-t { font-weight: 600; }
+.antene .gw-panel { position: absolute; right: 10px; top: 10px; bottom: 26px; z-index: 710; width: min(380px, calc(100% - 20px)); overflow: auto; padding: 10px 12px; background: var(--surface); color: var(--text); border: 1px solid var(--border-strong); border-radius: 12px; box-shadow: var(--shadow); font-size: 12.5px; }
+.antene .gw-panel-sm { bottom: auto; max-height: 55%; }
+.antene .gw-linegen { display: grid; gap: 3px; margin: 6px 0 8px; padding: 6px 8px; font-size: 11.5px; border: 1px solid var(--border); border-radius: 8px; background: color-mix(in oklab, var(--surface) 94%, var(--text)); }
+.antene .gw-linegen > span { display: flex; align-items: center; gap: 8px; }
+.antene .gw-ln { display: inline-block; width: 26px; height: 0; flex: none; border-top: 3.5px solid #0ca30c; }
+.antene .gw-ln-alt { border-top: 2px dashed #898781; }
+.antene .gw-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0; }
+.antene .gw-stats div { display: grid; gap: 1px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; }
+.antene .gw-stats b { font-size: 15px; }
+.antene .gw-stats span { font-size: 11px; color: var(--muted, #6b6b6b); }
+.antene .gw-dev { margin: 8px 0; padding: 6px 10px; border-left: 4px solid var(--border-strong); background: color-mix(in oklab, var(--surface) 94%, var(--text)); border-radius: 6px; }
+.antene .gw-dev-t { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; opacity: .75; }
+.antene .gw-kv { display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; margin: 4px 0; }
+.antene .gw-kv span { opacity: .75; }
+.antene .gw-sec { margin: 10px 0 4px; font-weight: 700; }
+.antene .gw-recent { max-height: 220px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+.antene .gw-recent table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.antene .gw-recent th,
+.antene .gw-recent td { padding: 3px 6px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+.antene .gw-recent th { position: sticky; top: 0; background: var(--surface); }
+.antene .gw-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 8px; }
+.antene .gw-badge { margin-left: 6px; padding: 1px 6px; border-radius: 99px; background: #0ca30c; color: #fff; font-size: 11px; }
+.antene .link-btn { background: none; border: 0; padding: 0; color: var(--accent, #2a78d6); cursor: pointer; text-align: left; font: inherit; text-decoration: underline; }
+.antene .gw-arrow { background: transparent; border: 0; }
+.antene .tbx .leaflet-container { font: inherit; }
+@keyframes imp-pulse { 50% { opacity: 0.35; } }
+.antene .map-fold-row { display: flex; align-items: center; gap: 6px; }
+.antene .map-fold-row .map-fold { flex: 1 1 auto; width: auto; min-width: 0; }
+.antene .map-min { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border: 1px solid var(--border-strong); border-radius: 8px; background: transparent; color: var(--muted); cursor: pointer; }
+.antene .map-min:hover { color: var(--text); background: var(--surface-2); }
+.antene .map-icon-btn { align-self: flex-end; flex: none; width: 46px; height: 46px; display: grid; place-items: center; border: 1px solid var(--border-strong); border-radius: 50%; background: var(--surface); color: var(--accent-strong); box-shadow: var(--shadow); cursor: pointer; }
+.antene .map-icon-btn:hover { background: var(--accent-soft); }
+/* coloană: cardurile se strâng când nu mai e loc, iar în fiecare card doar conținutul (.map-card-body) se derulează; antetul cardului și pictogramele de deasupra rămân pe loc */
+.antene .map-side { flex-flow: column nowrap; align-items: stretch; justify-content: flex-start; }
+.antene .map-side > * { flex: 0 1 auto; min-width: 0; min-height: 0; max-width: 100%; }
+.antene .map-side > .map-icon-btn { flex: none; align-self: flex-end; }
+.antene .map-side > .gw-legend { flex: none; }
+.antene .map-side > .gw-panel { display: flex; flex-direction: column; overflow: hidden; min-height: 52px; }
+.antene .map-side > .gw-panel > .map-fold-row,
+.antene .map-side > .map-popup > .map-fold-row { flex: none; }
+.antene .map-side > .map-popup { display: flex; flex-direction: column; overflow: hidden; min-height: 52px; }
+.antene .map-side > .map-popup .gw-mgrp-q { margin: 8px 0 4px; }
+.antene .map-card-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.antene .map-card-bar .map-fold-row { margin: 0; }
+.antene .map-side .gw-legend { position: static; right: auto; top: auto; max-width: none; z-index: auto; order: -1; }
+.antene .map-side .map-popup + .map-popup { margin-top: 0; }
+.antene .map-grp { list-style: none; margin: 8px 0; padding: 0; max-height: 240px; overflow: auto; display: grid; gap: 4px; }
+.antene .map-grp-b { display: flex; justify-content: space-between; gap: 10px; width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.antene .map-grp-b:hover { background: var(--surface-2); }
+.antene .map-grp-b.on { background: var(--accent-soft); border-color: var(--accent); }
+.antene .map-grp-b .cell-sub { white-space: nowrap; }
+.antene .gw-lines { position: absolute; left: 0; top: 0; z-index: 455; pointer-events: none; }
+.antene .gwf { display: grid; gap: 10px; min-width: 0; }
+.antene .gwf .field { gap: 4px; min-width: 0; }
+.antene .gwf-seg { flex-wrap: wrap; max-width: 100%; align-self: flex-start; }
+.antene .gwf-wide { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start; }
+.antene .gwf-wide .gwf-reset { grid-column: 1 / -1; }
+.antene .gwf-seg button { font-size: 12px; padding: 6px 10px; }
+.antene .gwf-compact .gwf-seg button { padding: 5px 8px; font-size: 11.5px; }
+.antene .gwf-range { display: grid; gap: 6px; margin-top: 6px; min-width: 0; }
+.antene .gwf-dual { position: relative; height: 28px; }
+.antene .gwf-track { position: absolute; left: 10px; right: 10px; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; background: var(--border); }
+.antene .gwf-track i { position: absolute; top: 0; bottom: 0; border-radius: 2px; background: var(--accent, #2a78d6); }
+.antene .gwf-dual input[type="range"] { position: absolute; left: 0; top: 0; width: 100%; height: 28px; margin: 0; background: none; pointer-events: none; -webkit-appearance: none; appearance: none; }
+.antene .gwf-dual input[type="range"]::-webkit-slider-runnable-track { background: transparent; height: 28px; }
+.antene .gwf-dual input[type="range"]::-moz-range-track { background: transparent; height: 28px; }
+.antene .gwf-dual input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; pointer-events: auto; width: 20px; height: 20px; margin-top: 4px; border-radius: 50%; background: #fff; border: 2px solid var(--accent, #2a78d6); box-shadow: 0 1px 3px rgba(0, 0, 0, .35); cursor: pointer; }
+.antene .gwf-dual input[type="range"]::-moz-range-thumb { pointer-events: auto; width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 2px solid var(--accent, #2a78d6); box-shadow: 0 1px 3px rgba(0, 0, 0, .35); cursor: pointer; }
+.antene .gwf-dual input[type="range"]:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--accent, #2a78d6); outline-offset: 2px; }
+.antene .gwf-nums { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; align-items: center; }
+.antene .gwf-nums label { display: inline-flex; align-items: center; gap: 6px; }
+.antene .gwf-nums .input { width: 92px; height: 30px; padding: 0 8px; }
+.antene .gwf-reset { justify-self: start; }
+.antene .gwf-note { margin: 6px 0 0; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: color-mix(in oklab, var(--surface) 94%, var(--accent, #2a78d6)); font-size: 12px; white-space: normal; }
+.antene .gwf-card .gwf { margin-top: 6px; }
+.antene .gwf-pageb { margin: 0 0 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.antene .gwf-pageb .gwf { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); align-items: start; }
+.antene .gwf-pageb .gwf-reset { grid-column: 1 / -1; }
+.antene .map-icon-btn { position: relative; }
+.antene .map-icon-dot { position: absolute; top: 5px; right: 5px; width: 10px; height: 10px; border-radius: 50%; background: #e8590c; border: 2px solid var(--surface, #fff); }
+.antene .gwf .select { max-width: 100%; }
+.antene .gwf-nums input[type="date"] { width: 150px; }
+@media (max-width: 640px) {
+  .antene .gwf-hint { display: none; }
+  .antene .gwf-card .gwf-seg button { padding: 7px 9px; }
+}
+@media (max-width: 640px) and (display-mode: standalone) {
+  .antene .map-stage .map-side { bottom: max(28px, calc(env(safe-area-inset-bottom) + 10px)); }
+}
+
+/* ───────── lista antenelor ───────── */
+.antene .antene-list { margin-top: 14px; }
+.antene .antene-scroll { overflow-x: auto; }
+.antene .antene-tbl { min-width: 760px; }
+.antene .antene-tbl tbody tr { cursor: pointer; }
+.antene .antene-tbl tbody tr:hover, .antene .antene-tbl tbody tr:focus-visible { background: var(--surface-2); outline: none; }
+.antene .antene-tbl tbody tr.antene-sel { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.antene .antene-th { border: 0; background: transparent; padding: 0; font: inherit; font-weight: 600; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.antene .antene-th:hover { color: var(--text); }
+.antene .antene-bar { height: 5px; margin-top: 3px; border-radius: 3px; background: var(--info-soft); overflow: hidden; }
+.antene .antene-bar span { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+
+/* ───────── telefon: harta pe tot ecranul, cardurile NU mai sunt fixe (se băteau cu bara de jos și cu butonul „+”): stau în josul hărții, în interiorul ei ───────── */
+@media (max-width: 640px) {
+  /* antet (~70 px) + bara de jos (~64 px + zona de siguranță) + marginile: harta încape întreagă între ele, deci cardul din josul ei nu rămâne sub bara de navigare */
+  .antene .mapwrap { height: calc(100dvh - 170px - var(--imp-h, 0px) - max(0px, env(safe-area-inset-top) - 12px) - env(safe-area-inset-bottom)) !important; min-height: 320px !important; scroll-margin-top: calc(var(--imp-h, 0px) + max(12px, env(safe-area-inset-top)) + 61px); /* sub antetul fix */ }
+  .antene .map-stage { min-height: 0; }
+  .antene .map-stage .map-side {
+    position: absolute; left: 6px; right: 6px; top: auto; bottom: 6px; width: auto; max-height: 62%; z-index: 720;
+    transform: none; justify-content: flex-end;
+  }
+  .antene .map-stage .gw-legend { max-width: calc(100% - 64px); }
+  .antene .antene-list { margin-top: 10px; }
+}
+
+.antene .gw-meters { position: absolute; left: 0; top: 0; z-index: 456; pointer-events: none; }
+@media (min-width: 641px) { .antene .mapwrap { scroll-margin-top: 80px; } }
+/* legenda contoarelor (stânga jos): culorile după ultima activitate, cu numărători; strânsă = doar totalul */
+.antene .gw-mleg { position: absolute; left: 10px; bottom: 22px; z-index: 600; display: grid; gap: 3px; min-width: 215px; max-width: calc(100% - 80px); padding: 7px 10px 8px; border-radius: 10px; font-size: 12px; background: rgba(255,255,255,.95); color: #1b2733; box-shadow: 0 1px 6px rgba(0,0,0,.3); }
+.antene .gw-mleg-min { min-width: 0; padding: 4px 10px; border-radius: 999px; }
+.antene .gw-mleg-t { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 0; padding: 0; background: transparent; color: inherit; font: inherit; font-weight: 700; text-align: left; cursor: pointer; }
+.antene .gw-mleg-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; }
+.antene .gw-mleg-row b { font-variant-numeric: tabular-nums; }
+.antene .gw-mleg-note { color: #5b6673; font-size: 11px; }
+.antene .gw-adot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .18); }
+.antene .gw-mrow { display: flex; align-items: center; gap: 6px; }
+.antene .gw-mcard { position: absolute; left: 56px; top: 10px; z-index: 730; display: grid; gap: 6px; min-width: 170px; max-width: calc(100% - 130px); padding: 10px 34px 10px 12px; border-radius: 10px; font-size: 13px; background: #fff; color: #1b2733; box-shadow: 0 3px 14px rgba(0,0,0,.35); }
+.antene .gw-mcard b { font-size: 14px; }
+.antene .gw-mcard .btn { justify-self: start; background: #fff; color: #1b2733; }
+/* câmpul de căutare din lista unui grup de contoare */
+.antene .gw-mgrp-q { height: 34px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 8px; font: inherit; color: var(--text); background: var(--surface); }
+.antene .map-grp-b { align-items: center; }
+.antene .gw-mclose { position: absolute; right: 4px; top: 2px; width: 28px; height: 28px; border: 0; background: transparent; color: #5b6673; font-size: 20px; line-height: 1; cursor: pointer; }
+
