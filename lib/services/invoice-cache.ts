@@ -7,6 +7,7 @@ import { prisma } from "../prisma";
 import { invalidateOneC } from "./onec-cache";
 import { allClientNames, dropClientNames } from "../queries/client-names";
 import { DEMO } from "../demo";
+import { announce, changedElsewhere, inCluster } from "../cluster";
 import {
   INVOICE_STATUS_CODES,
   MONTH_RE,
@@ -99,6 +100,15 @@ type ServerPage = { items: InvoiceListItem[]; total: number; totalPages: number;
 
 const shardId = (month: string) => SHARD_PREFIX + month;
 
+/** Alt proces din cluster a schimbat facturi: metadatele se recitesc la această cerere, nu peste 10 s. */
+function syncPeers(): void {
+  if (!changedElsewhere("invoices")) return;
+  S.checkedAt.clear();
+  S.index = null;
+  S.lists.clear();
+  REPORTS.clear();
+}
+
 // ───────────────────────────── index pe data emiterii ─────────────────────────────
 
 /**
@@ -119,6 +129,7 @@ function ensureIssueDateIndex(): void {
 /** Lunile cu facturi (cea mai recentă prima) și câte facturi are fiecare. Memorie ~60 s; se golește la orice modificare cunoscută. */
 export async function getInvoiceMonths(): Promise<MonthCount[]> {
   if (DEMO) return [];
+  syncPeers();
   if (S.index && Date.now() - S.index.at < INDEX_TTL_MS) return S.index.months;
   // lista expirată se mai folosește o dată cât se reîmprospătează în fundal (interogarea numără toate facturile): nimeni nu așteaptă după ea, decât la prima citire
   if (S.index) {
@@ -392,7 +403,10 @@ async function resolveShard(month: string): Promise<InvoiceShard> {
   if (meta) {
     const builtMs = meta.builtAt.getTime();
     const dirty = Math.max(meta.dirtyAt?.getTime() ?? 0, metas.all?.dirtyAt?.getTime() ?? 0, localHard(month));
-    if (dirty <= builtMs) {
+    // în cluster: o modificare minoră făcută în ALT proces (aici nu e pusă în memorie) cere reconstruire acum, altfel s-ar vedea câteva secunde valoarea veche
+    const dbSoft = Math.max(meta.softDirtyAt?.getTime() ?? 0, metas.all?.softDirtyAt?.getTime() ?? 0);
+    const foreignSoft = inCluster() && dbSoft > builtMs && dbSoft > localSoft(month);
+    if (dirty <= builtMs && !foreignSoft) {
       const shard = cur && cur.version === meta.version ? cur : await loadFromDb(month);
       if (shard) {
         if (shard !== cur) {
@@ -413,6 +427,7 @@ async function resolveShard(month: string): Promise<InvoiceShard> {
 /** Snapshot-ul unei luni: din memorie, altfel din baza de date, altfel reconstruit (doar când lipsește sau a fost modificat). */
 export async function getInvoiceShard(month: string): Promise<InvoiceShard> {
   if (DEMO || !MONTH_RE.test(month)) return { month, version: "demo", builtAt: Date.now(), total: 0, gz: gzipSync(Buffer.from(`{"v":2,"at":0,"month":"${month}","total":0,"rows":[]}`)), rows: [] };
+  syncPeers();
   const cur = S.l1.get(month);
   if (cur && localHard(month) <= cur.builtAt && Date.now() - (S.checkedAt.get(month) ?? 0) < META_CHECK_MS) {
     S.l1.delete(month);
@@ -519,12 +534,14 @@ async function clientNameFor(clientId: string): Promise<string | null> {
 
 async function markMonths(months: string[], soft: boolean) {
   const now = Date.now();
+  const at = new Date(now); // același moment în memorie și în baza de date: așa se deosebește o modificare proprie de una din alt proces
   for (const m of months) (soft ? S.monthSoft : S.monthHard).set(m, now);
   try {
-    await prisma.payerCacheEntry.updateMany({ where: { id: { in: months.map(shardId) } }, data: soft ? { softDirtyAt: new Date() } : { dirtyAt: new Date() } });
+    await prisma.payerCacheEntry.updateMany({ where: { id: { in: months.map(shardId) } }, data: soft ? { softDirtyAt: at } : { dirtyAt: at } });
   } catch (e) {
     console.error("[invoice-cache] nu am putut marca modificarea:", e);
   }
+  announce("invoices");
   for (const m of months) scheduleRebuild(m, soft ? SOFT_DELAY_MS : HARD_DELAY_MS, soft ? "modificare minoră" : "după modificare", true); // o factură schimbată: serviciile celorlalte rămân cele știute
 }
 
@@ -547,12 +564,13 @@ export async function invalidateInvoices(opts: { soft?: boolean; months?: string
   if (soft) S.softAt = now;
   else S.hardAt = now;
   try {
-    const data = soft ? { softDirtyAt: new Date() } : { dirtyAt: new Date() };
+    const data = soft ? { softDirtyAt: new Date(now) } : { dirtyAt: new Date(now) };
     const upd = await prisma.payerCacheEntry.updateMany({ where: { id: ALL_ID }, data });
     if (upd.count === 0) await prisma.payerCacheEntry.create({ data: { id: ALL_ID, version: "all", builtAt: new Date(0), rows: 0, gz: new Uint8Array(0), ...data } });
   } catch (e) {
     console.error("[invoice-cache] nu am putut marca modificarea:", e);
   }
+  announce("invoices");
   // lunile deja în memorie se reîmprospătează singure (la prima cerere sau în fundal); luna cea mai recentă o refacem din timp
   for (const m of S.l1.keys()) scheduleRebuild(m, soft ? SOFT_DELAY_MS : HARD_DELAY_MS, soft ? "modificare minoră" : "după modificare", true);
 }
@@ -613,6 +631,7 @@ const REPORT_MAX_MONTHS = 240;
  * deja pregătite. Rezultatul stă în memorie legat de versiunea snapshot-ului, deci se invalidează singur la orice modificare (versiunea se schimbă) și nu are nevoie de nicio golire.
  */
 async function serviceReportForMonth(month: string): Promise<{ rows: InvServiceRow[]; incomplete: boolean }> {
+  syncPeers();
   const hit = REPORTS.get(month);
   // rezultat din ultimul minut: fără nicio verificare. Mai vechi: o verificare mică a versiunii (fără să încărcăm snapshot-ul lunii) — la o perioadă lungă, restul lunilor nu se mai despachetează
   if (hit && Date.now() - hit.at < REPORT_FRESH_MS) return hit;
@@ -730,6 +749,7 @@ const PRIMARY_SORT = new Set(["issue", "number"]);
 export async function listInvoicesServer(q: InvQuery, period: string, months: MonthCount[], page: number, perPage: number): Promise<ServerPage> {
   const ps = Math.min(Math.max(1, perPage), PS_SERVER_MAX);
   const key = `${JSON.stringify(q)}|${period}|${page}|${ps}`;
+  syncPeers();
   const hit = S.lists.get(key);
   if (hit && Date.now() - hit.at < 15_000) return hit.val;
   if (DEMO) return { items: [], total: 0, totalPages: 1, page: 1 };

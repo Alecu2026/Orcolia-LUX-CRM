@@ -39,9 +39,24 @@ BUILD_HEAP=$(env_get BUILD_HEAP_MB); BUILD_HEAP=${BUILD_HEAP:-4096}
 exec 9>/tmp/"$NAME"-deploy.lock
 flock -n 9 || { echo "Alt deploy rulează deja."; exit 0; }
 
+# la reload pm2 nu schimbă modul (fork / cluster) și nici numărul de procese: true dacă ce rulează diferă de ecosystem.config.js
+needs_recreate() {
+  pm2 jlist 2>/dev/null | node -e '
+    const text = require("node:fs").readFileSync(0, "utf8");
+    const at = text.search(/\[\s*[{\]]/);
+    const want = require("./ecosystem.config.js").apps[0];
+    const have = (at < 0 ? [] : JSON.parse(text.slice(at))).filter((p) => p.name === want.name);
+    const differs = have.length !== want.instances || have.some((p) => p.pm2_env.exec_mode !== want.exec_mode + "_mode");
+    process.exit(have.length && differs ? 0 : 1);'
+}
+
 # pornește / reîncarcă DOAR aplicația (nu și watcher-ul care a pornit acest script)
 start_or_reload() {
   mkdir -p logs
+  if needs_recreate; then
+    echo "modul sau numărul de procese s-a schimbat → recreez $NAME (câteva secunde de pauză)"
+    pm2 delete "$NAME" >/dev/null
+  fi
   pm2 startOrReload ecosystem.config.js --only "$NAME" --update-env
   pm2 save >/dev/null
 }
@@ -78,6 +93,7 @@ PREV=$(git rev-parse HEAD)
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
 [ "$BRANCH" != "HEAD" ] || die "Clona de pe server e pe un commit, nu pe un branch (git checkout main)."
 echo "[$(date -Is)] git pull origin $BRANCH (acum: ${PREV:0:7})"
+bash deploy/set-origin.sh
 git pull --ff-only origin "$BRANCH" || die "git pull a eșuat (modificări locale pe server sau istoric divergent). Rezolvă pe server, apoi rulează din nou."
 NEW=$(git rev-parse HEAD)
 

@@ -1,5 +1,5 @@
 import "server-only";
-import { unstable_cache } from "next/cache";
+import { sharedCache } from "../cache-tags";
 import { prisma } from "../prisma";
 import { DEMO } from "../demo";
 import { lookupEpoch } from "../lookup-memory";
@@ -53,7 +53,7 @@ async function loadTeams(): Promise<TeamRow[]> {
   });
 }
 
-export const teamOptions = unstable_cache(
+export const teamOptions = sharedCache(
   async (): Promise<{ id: string; name: string; sectionId: string | null }[]> => {
     if (DEMO) return [];
     return prisma.team.findMany({

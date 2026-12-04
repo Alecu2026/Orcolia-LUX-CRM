@@ -1,4 +1,4 @@
-import { revalidateTag } from "next/cache";
+import { revalidateTag } from "@/lib/cache-tags";
 import { rebuildPayerSnap } from "@/lib/services/payer-cache";
 import { rebuildInvoiceSnap } from "@/lib/services/invoice-cache";
 import { normalizeApaCanalDueDates } from "@/lib/services/apa-canal-due";

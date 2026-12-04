@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { revalidateTag } from "next/cache";
+import { revalidateTag } from "@/lib/cache-tags";
 import { after } from "next/server";
 import { rebuildPayerSnap } from "@/lib/services/payer-cache";
 import { rebuildInvoiceSnap } from "@/lib/services/invoice-cache";

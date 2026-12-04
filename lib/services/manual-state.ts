@@ -2,6 +2,7 @@ import "server-only";
 import { prisma } from "../prisma";
 import { DEMO } from "../demo";
 import { logAudit } from "./audit";
+import { announce, changedElsewhere } from "../cluster";
 
 /**
  * Starea manualului: CIORNĂ (îl vede doar contul editor, care pune pozele) sau PUBLICAT (îl văd și ceilalți, după drepturile lor). Editorul apasă „Finalizat” când a pus toate pozele.
@@ -16,6 +17,7 @@ const g = globalThis as unknown as { __manualState?: { at: number; v: ManualStat
 
 export async function getManualState(): Promise<ManualState> {
   if (DEMO) return { published: true, publishedAt: null, by: null };
+  if (changedElsewhere("manual")) g.__manualState = undefined;
   const hit = g.__manualState;
   if (hit && Date.now() - hit.at < TTL_MS) return hit.v;
   const row = await prisma.manualState.findUnique({ where: { singleton: "main" }, select: { published: true, publishedAt: true, byName: true } }).catch(() => null);
@@ -38,6 +40,7 @@ export async function setManualPublished(user: Actor, published: boolean): Promi
   });
   const v: ManualState = { published: row.published, publishedAt: row.publishedAt ? row.publishedAt.toISOString() : null, by: row.byName };
   g.__manualState = { at: Date.now(), v };
+  announce("manual");
   await logAudit(
     { id: user.id, name: user.name, role: user.role, isSuperAdmin: user.isSuperAdmin },
     { action: published ? "manual.publish" : "manual.unpublish", module: "Manual", objectName: "Manual de utilizare" },

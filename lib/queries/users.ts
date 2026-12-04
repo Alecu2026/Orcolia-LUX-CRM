@@ -1,5 +1,5 @@
 import "server-only";
-import { unstable_cache } from "next/cache";
+import { sharedCache } from "../cache-tags";
 import { prisma } from "../prisma";
 import { DEMO } from "../demo";
 
@@ -70,7 +70,7 @@ export async function getUserById(id: string): Promise<UserRow | null> {
 }
 
 /** Opțiuni minime pentru selectoare de asignare (utilizatori activi). Cache cross-request. */
-export const userOptions = unstable_cache(
+export const userOptions = sharedCache(
   async (): Promise<{ id: string; name: string; sectionId: string | null }[]> => {
     if (DEMO) return [{ id: "demo-user", name: "Cont Demo", sectionId: null }];
     return prisma.user.findMany({

@@ -7,6 +7,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 check_once() {
+  bash ./deploy/set-origin.sh || echo "[$(date -Is)] nu am putut seta repo-ul (deploy/set-origin.sh)"
   if ! git fetch --quiet origin; then
     echo "[$(date -Is)] git fetch a eșuat (rețea?) — reîncerc la următoarea verificare"
     return 0

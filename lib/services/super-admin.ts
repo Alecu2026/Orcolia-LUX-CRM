@@ -1,4 +1,5 @@
 import "server-only";
+import { announce, changedElsewhere } from "../cluster";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -22,6 +23,7 @@ let okUntil = 0;
 export type SuperAdminHeal = { promotedId: string; name: string } | null;
 
 export async function ensureSuperAdminExists(): Promise<SuperAdminHeal> {
+  if (changedElsewhere("super-admin")) okUntil = 0;
   if (Date.now() < okUntil) return null;
 
   const supers = await prisma.user.count({ where: { isSuperAdmin: true, isActive: true } });
@@ -55,6 +57,7 @@ export async function ensureSuperAdminExists(): Promise<SuperAdminHeal> {
 /** Apelat după orice operație care poate elimina un super-admin (șterge/dezactivează/retrogradează). */
 export function invalidateSuperAdminCheck() {
   okUntil = 0;
+  announce("super-admin");
 }
 
 /** Câți super-admini activi ar rămâne dacă `exceptId` ar dispărea. */

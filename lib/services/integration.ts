@@ -4,6 +4,7 @@ import { mergeMsgs, isStaleUplink, parseMessage, volumeOf, type IntegrationMsg }
 import { nameKey, uplinkVia } from "../integration-uplink";
 import type { LorawanRow } from "../lorawan";
 import { col } from "../mongo-raw";
+import { isPrimaryInstance, peerStates, publishState } from "../cluster";
 import { trackCounters } from "./counters";
 import { existingUplinks, trackOf, trackUplinks, type Channel, type UplinkTrack } from "./uplinks";
 import { recordGateways } from "./gateways";
@@ -244,6 +245,7 @@ export async function accept(items: unknown[], channel: Channel | null = null): 
   b.ok += docs.length;
   for (const d of docs.slice(0, 20)) pushEv(s, { at: now, id: d.id, name: d.m.name ?? d.id, status: "primit" });
   for (const k of kept.filter((x) => x.reason !== REASON_NOVOL).slice(0, 5)) pushEv(s, { at: now, id: "", name: k.reason.slice(0, 60), status: "păstrat" });
+  publish();
   const reasons = [...new Set(kept.map((k) => k.reason))].slice(0, 5);
   return { received: items.length, accepted: items.length, applied: docs.length, kept: keptOnly, ...(duplicates ? { duplicates } : {}), ...(reasons.length ? { reasons } : {}) };
 }
@@ -422,6 +424,7 @@ async function drainOnce(): Promise<number> {
   s.batchMs.push(ms);
   if (s.batchMs.length > 100) s.batchMs.shift();
   s.depth.n = Math.max(0, s.depth.n - docs.length);
+  publish();
   return docs.length;
 }
 
@@ -454,8 +457,9 @@ function schedule(ms: number) {
   }, ms);
   s.timer.unref?.();
 }
-/** Trezește procesul acum (apelat după ce mesaje noi au intrat în cutie). */
+/** Trezește procesul acum (apelat după ce mesaje noi au intrat în cutie). În cluster cutia o golește doar procesul principal (altfel același mesaj s-ar aplica de două ori); celelalte doar salvează, iar el verifică cutia în fiecare secundă. */
 export function kick(): void {
+  if (!isPrimaryInstance()) return;
   const s = st();
   if (!s.running) schedule(0);
 }
@@ -463,7 +467,7 @@ export function kick(): void {
 /** Pornește procesul de fundal (o singură dată pe proces). La pornire golește și ce a rămas în cutie dinainte de o repornire. */
 export function startIntegrationWorker(): void {
   const s = st();
-  if (s.started) return;
+  if (s.started || !isPrimaryInstance()) return;
   s.started = true;
   void (async () => {
     try {
@@ -493,6 +497,30 @@ export function startIntegrationWorker(): void {
   })();
 }
 
+/* ───────── în cluster: fiecare proces primește o parte din mesaje, deci cifrele se publică și se adună ───────── */
+type Shared = Pick<State, "started" | "lastError" | "t" | "events" | "lastBatch" | "batchMs"> & { sec: [number, { rx: number; ok: number; m: number; h: number }][] };
+function snapshot(): Shared {
+  const s = st();
+  return { started: s.started, lastError: s.lastError, t: s.t, events: s.events, lastBatch: s.lastBatch, batchMs: s.batchMs, sec: [...s.sec] };
+}
+const publish = () => publishState("integration", snapshot);
+function mergeStates(parts: Shared[]) {
+  const t = { ...parts[0].t };
+  const sec: State["sec"] = new Map();
+  for (const [i, p] of parts.entries()) {
+    if (i > 0) for (const k of Object.keys(t) as (keyof Totals)[]) t[k] += p.t[k] ?? 0;
+    for (const [k, b] of p.sec) {
+      const x = sec.get(k);
+      sec.set(k, x ? { rx: x.rx + b.rx, ok: x.ok + b.ok, m: x.m + b.m, h: x.h + b.h } : { ...b });
+    }
+  }
+  const batches = parts.flatMap((p) => (p.lastBatch ? [p.lastBatch] : [])).sort((a, b) => b.at - a.at);
+  return {
+    started: parts.some((p) => p.started), lastError: parts.find((p) => p.lastError)?.lastError ?? null, t, sec,
+    events: parts.flatMap((p) => p.events).sort((a, b) => a.at - b.at), lastBatch: batches[0] ?? null, batchMs: parts.flatMap((p) => p.batchMs),
+  };
+}
+
 export type IntegrationStats = {
   enabled: boolean; startedWorker: boolean; depth: number; oldestAgeMs: number | null; lastError: string | null;
   totals: Totals;
@@ -503,7 +531,7 @@ export type IntegrationStats = {
   pendingMeters: number;
 };
 export async function integrationStats(): Promise<IntegrationStats> {
-  const s = st();
+  const s = mergeStates([snapshot(), ...peerStates<Shared>("integration")]);
   const inbox = await col<InboxDoc>(INBOX);
   const [n, oldest, deadCount, keptCount, pendingMeters] = await Promise.all([inbox.estimatedDocumentCount(), inbox.find({}, { projection: { at: 1 } }).sort({ _id: 1 }).limit(1).next(), (await col<Document>(DEAD)).estimatedDocumentCount(), (await col<Document>(RAW)).estimatedDocumentCount(), (await col<Document>(SEEN)).countDocuments({ pend: true })]);
   const nowK = Math.floor(Date.now() / 1000);

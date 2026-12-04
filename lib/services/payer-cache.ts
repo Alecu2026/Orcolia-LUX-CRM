@@ -6,6 +6,7 @@ import { prisma } from "../prisma";
 import { invalidatePortalAccounts } from "./portal-accounts-cache";
 import { invalidateOneC } from "./onec-cache";
 import { DEMO } from "../demo";
+import { announce, changedElsewhere } from "../cluster";
 import {
   countPayersNeedingNameFix, getPayerSnapshot, getPayerMonthSlice, listPayerMonths, listPayers, loadPayerMonths, normalizePerPage, type PayerRow,
 } from "../queries/payers";
@@ -149,6 +150,7 @@ function runInBackground(fn: () => Promise<unknown>) {
  */
 export async function getPayerSnap(): Promise<PayerSnap> {
   if (DEMO) return { version: "demo", builtAt: Date.now(), gz: gzipSync(Buffer.from('{"v":2,"at":0,"sorted":true,"rows":[],"months":[]}')), rows: [], months: [], nameFixCount: 0 };
+  if (changedElsewhere("payers")) l1CheckedAt = 0; // alt proces a modificat ceva: recitim metadatele acum
   const now = Date.now();
   const hardLocal = !!l1 && localHardDirtyAt > l1.builtAt;
 
@@ -211,6 +213,7 @@ export async function invalidatePayers(opts: { soft?: boolean } = {}): Promise<v
   } catch (e) {
     console.error("[payer-cache] nu am putut marca modificarea:", e);
   }
+  announce("payers");
   scheduleRebuild(soft ? SOFT_DELAY_MS : HARD_DELAY_MS, soft ? "modificare minoră" : "după modificare");
 }
 

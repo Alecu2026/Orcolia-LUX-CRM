@@ -1,6 +1,6 @@
 import "server-only";
 import { gzipSync } from "node:zlib";
-import { unstable_cache } from "next/cache";
+import { sharedCache } from "../cache-tags";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../prisma";
 import { DEMO, demoAppointments } from "../demo";
@@ -69,7 +69,7 @@ export async function getUserNameMap(): Promise<Record<string, string>> {
 }
 
 /** Utilizatorii activi (cu rol și permisiuni), pentru lista „Pentru" a programărilor; cache între cereri, golit odată cu lista de utilizatori (eticheta „users"). */
-export const apptPeople = unstable_cache(
+export const apptPeople = sharedCache(
   async () => prisma.user.findMany({ where: { isActive: true }, select: { id: true, name: true, role: true, permissions: true } }),
   ["appt-people"],
   { tags: ["users"], revalidate: 300 },

@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "../prisma";
+import { announce, changedElsewhere } from "../cluster";
 
 /**
  * Toți clienții (doar id + nume), în memorie ~60 s, cu un singur calcul în zbor. \`id in [mii de id-uri]\` e foarte lent pe MongoDB (~2 s la 2.700 de id-uri),
@@ -9,6 +10,7 @@ const TTL_MS = 60_000;
 const g = globalThis as unknown as { __clientNames?: { at: number; m: Map<string, string> }; __clientNamesP?: Promise<Map<string, string>> };
 
 export async function allClientNames(): Promise<Map<string, string>> {
+  if (changedElsewhere("client-names")) g.__clientNames = undefined;
   const c = g.__clientNames;
   if (c && Date.now() - c.at < TTL_MS) return c.m;
   if (!g.__clientNamesP) {
@@ -29,6 +31,7 @@ export async function allClientNames(): Promise<Map<string, string>> {
 /** Harta se reface la următoarea cerere (nume de client schimbat, client creat / șters). */
 export function dropClientNames(): void {
   g.__clientNames = undefined;
+  announce("client-names");
 }
 
 /** Numele pentru un set de id-uri: puține → interogare directă; multe → din harta tuturor clienților. */

@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { prisma } from "../prisma";
 import { DEMO } from "../demo";
+import { announce, changedElsewhere } from "../cluster";
 import { currentPeriod } from "../meter-readings";
 
 /**
@@ -31,6 +32,7 @@ async function load(): Promise<LorawanMap> {
 export async function getLorawanMap(): Promise<LorawanMap> {
   if (DEMO) return { version: "demo", map: new Map() };
   const s = slot();
+  if (changedElsewhere("lorawan-map")) s.at = 0;
   if (s.val && Date.now() - s.at < TTL_MS) return s.val;
   if (s.p) return s.p;
   s.p = load()
@@ -53,4 +55,5 @@ export function invalidateLorawanMap(): void {
   const s = slot();
   s.val = null;
   s.at = 0;
+  announce("lorawan-map");
 }

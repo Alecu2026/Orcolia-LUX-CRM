@@ -6,6 +6,8 @@ export function register() {
   // folderele pentru fișiere (sarcini / cereri / contoare) există pe disc încă de la pornire
   // (pe Vercel sistemul de fișiere e doar pentru citire, iar fișierele merg în stocarea externă: nu e nimic de creat — altfel fiecare pornire la rece scria o eroare ENOENT în jurnal)
   if (!process.env.VERCEL) import("./lib/storage").then((m) => m.ensureStorageDirs()).catch((e) => console.error("[startup] folderele de fișiere:", e));
+  // pm2 în cluster: tot ce urmează (integrarea, scadențele, reamintirile) rulează doar în procesul principal (lib/cluster.ts)
+  if ((process.env.NODE_APP_INSTANCE ?? "0") !== "0") return;
   // Pe Vercel fiecare instanță nouă ar rula interogarea (cold start-uri dese, bază de date partajată): acolo scadențele le aduce la zi cron-ul zilnic.
   if (process.env.VERCEL) return;
   // INTEGRAREA (POST /api/integration): procesul de fundal care golește „cutia de intrare” cu mesajele primite de la LoRaWAN / antene, inclusiv ce a rămas

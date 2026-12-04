@@ -1,5 +1,5 @@
 import "server-only";
-import { unstable_cache } from "next/cache";
+import { sharedCache } from "../cache-tags";
 import { prisma } from "../prisma";
 import { DEMO } from "../demo";
 
@@ -10,7 +10,7 @@ export type SectionRow = {
 };
 
 /** Toate secțiile (listă mică, se schimbă rar): pagina Echipe / Secții, filtre, formulare. Memorie cross-request, golită la orice modificare (tag „sections”). */
-export const listSections = unstable_cache(
+export const listSections = sharedCache(
   async (): Promise<SectionRow[]> => {
     if (DEMO) return [];
     return prisma.section.findMany({ select: { id: true, name: true, description: true }, orderBy: { name: "asc" } });
@@ -24,7 +24,7 @@ export async function sectionOptions(): Promise<{ id: string; name: string }[]> 
 }
 
 /** Echipa → secția ei, și persoana → secția ei (pentru completarea automată a secției și pentru filtre). Din baza de date, scurt în memorie. */
-export const sectionMaps = unstable_cache(
+export const sectionMaps = sharedCache(
   async (): Promise<{ teamSection: Record<string, string>; userSection: Record<string, string> }> => {
     if (DEMO) return { teamSection: {}, userSection: {} };
     const [teams, users] = await Promise.all([

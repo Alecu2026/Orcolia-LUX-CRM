@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { revalidateTag } from "next/cache";
+import { revalidateTag } from "../cache-tags";
 import { rebuildPayerSnap } from "./payer-cache";
 import { rebuildInvoiceSnap } from "./invoice-cache";
 import { normalizeApaCanalDueDates } from "./apa-canal-due";

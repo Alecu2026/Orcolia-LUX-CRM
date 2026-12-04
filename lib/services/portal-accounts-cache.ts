@@ -3,6 +3,7 @@ import { gzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { prisma } from "../prisma";
 import { DEMO } from "../demo";
+import { announce, changedElsewhere } from "../cluster";
 import type { AccountTuple } from "../portal-accounts";
 
 /**
@@ -23,6 +24,7 @@ const slot = (): Slot => (g.__portalAccounts ??= { snap: null, building: null, d
 /** Ceva s-a schimbat în conturile din portal: următoarea citire reface lista. Nu aruncă niciodată. */
 export function invalidatePortalAccounts(): void {
   slot().dirtyAt = Date.now();
+  announce("portal-accounts");
 }
 
 async function build(): Promise<PortalAccountsSnap> {
@@ -45,6 +47,7 @@ async function build(): Promise<PortalAccountsSnap> {
 
 export async function getPortalAccountsSnap(): Promise<PortalAccountsSnap> {
   const s = slot();
+  if (changedElsewhere("portal-accounts")) s.dirtyAt = Date.now();
   const fresh = s.snap && s.snap.builtAt > s.dirtyAt && Date.now() - s.snap.builtAt < TTL_MS;
   if (fresh && s.snap) return s.snap;
   // o singură reconstruire la un moment dat; cine cere între timp o așteaptă (nu pornește alta)

@@ -1,5 +1,5 @@
 import "server-only";
-import { unstable_cache } from "next/cache";
+import { sharedCache } from "../cache-tags";
 import { prisma } from "../prisma";
 import { DEMO } from "../demo";
 import type { ProjectStatus } from "@prisma/client";
@@ -100,7 +100,7 @@ export async function listProjects(
   };
 }
 
-export const projectOptions = unstable_cache(
+export const projectOptions = sharedCache(
   async (): Promise<
     { id: string; name: string; assigneeId: string | null; teamId: string | null }[]
   > => {

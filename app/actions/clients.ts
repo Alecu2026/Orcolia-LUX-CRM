@@ -2,7 +2,8 @@
 
 import { invalidatePayers } from "@/lib/services/payer-cache";
 import { invalidateInvoices } from "@/lib/services/invoice-cache";
-import { revalidatePath, updateTag } from "next/cache";
+import { revalidatePath } from "next/cache";
+import { updateTag } from "@/lib/cache-tags";
 import { prisma } from "@/lib/prisma";
 import { requireUser, type CurrentUser } from "@/lib/dal";
 import { can } from "@/lib/permissions";

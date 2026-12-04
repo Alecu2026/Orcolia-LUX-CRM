@@ -5,7 +5,7 @@ import { dayBoundsUtc, dateKeyOf, addDaysToKey, todayKey as getTodayKey, weekKey
 import type { Prisma, TaskStatus, TaskType, TaskPriority } from "@prisma/client";
 import { canAny, type PermissionSubject } from "../permissions";
 import { allClientNames, clientNamesFor } from "./client-names";
-import { lookupEpoch } from "../lookup-memory";
+import { lookupEpoch, syncLookups } from "../lookup-memory";
 import { ensureIndex } from "../log-count";
 import { TASK_PRIORITY_LIST, TASK_STATUS_LIST, type TaskNames, type TaskTuple } from "../task-dataset";
 
@@ -159,6 +159,7 @@ async function loadLookups(): Promise<Lookups> {
 
 /** Un singur calcul în zbor (single-flight); `force` ocolește memoria. */
 async function taskLookups(force = false): Promise<Lookups> {
+  syncLookups();
   const cur = lkg.__taskLookups;
   if (!force && cur && Date.now() - cur.at < LOOKUP_TTL_MS) return cur;
   if (!lkg.__taskLookupsP) {

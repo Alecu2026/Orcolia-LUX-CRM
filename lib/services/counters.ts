@@ -5,59 +5,68 @@ import { col } from "../mongo-raw";
 
 /**
  * Verificarea continuității (vezi lib/integration-counter.ts): numerele de pe mesaje se înregistrează la PRIMIRE, după ce mesajele au fost salvate durabil și
- * înainte de răspunsul „primit”. Starea fluxurilor e în memorie și în colecția `integration_counters` (un document pe flux). Scrierile se fac într-o coadă, în ordine,
- * cu starea CEA MAI NOUĂ; dacă o scriere eșuează, memoria se reîncarcă din baza de date (deci nu rămâne o stare care nu e salvată) și cererea eșuează (⇒ se reîncearcă).
+ * înainte de răspunsul „primit”. Starea fluxurilor stă în colecția `integration_counters` (un document pe flux), nu în memorie: în cluster mesajele aceluiași flux ajung la procese
+ * diferite. Fiecare actualizare e „citește, aplică, scrie dacă nimeni n-a scris între timp” (câmpul `rev`); dacă scrierea eșuează, cererea eșuează (⇒ se reîncearcă).
  */
 export const COUNTERS = process.env.INTEGRATION_COUNTERS_COLLECTION || "integration_counters";
-const g = globalThis as unknown as { __counters?: { map: Map<string, CStream> | null; loading: Promise<Map<string, CStream>> | null; chain: Promise<unknown> } };
-const st = () => (g.__counters ??= { map: null, loading: null, chain: Promise.resolve() });
+const g = globalThis as unknown as { __counters?: { chain: Promise<unknown> } };
+const st = () => (g.__counters ??= { chain: Promise.resolve() });
 
-async function streams(): Promise<Map<string, CStream>> {
+/** Scrierile procesului trec printr-o coadă, în ordinea sosirii (nu se calcă între ele; cu alte procese le arbitrează `rev`). */
+function queued(run: () => Promise<unknown>): Promise<unknown> {
   const s = st();
-  if (s.map) return s.map;
-  s.loading ??= (async () => {
-    const m = new Map<string, CStream>();
-    for (const d of await (await col<Document>(COUNTERS)).find({}).toArray()) m.set(String(d._id), { ...(d as unknown as CStream), id: String(d._id) });
-    s.map = m;
-    return m;
-  })().finally(() => { s.loading = null; });
-  return s.loading;
+  const next = s.chain.then(run);
+  s.chain = next.catch(() => undefined);
+  return next;
+}
+
+type Stored = Omit<CStream, "id"> & { _id: string; rev?: number };
+const fromDoc = ({ _id, rev: _rev, ...rest }: Stored): CStream => ({ ...(rest as Omit<CStream, "id">), id: String(_id) });
+type Found = ReturnType<typeof countersOf>[number];
+
+async function applyStream(id: string, list: Found[], now: number): Promise<void> {
+  const coll = await col<Document>(COUNTERS);
+  for (let attempt = 0; attempt < 50; attempt++) {
+    const doc = (await coll.findOne({ _id: id as never })) as unknown as Stored | null;
+    let cur: CStream | null = doc ? fromDoc(doc) : null;
+    for (const f of list) {
+      if (!cur) cur = newStream(f.stream, f.field, f.value, now);
+      else if (observe(cur, f.value, now) === "restart") {
+        // expeditorul și-a șters contorul și o ia de la capăt: seria veche rămâne ca rezumat, seria nouă începe de la acest număr
+        const fresh: CStream = newStream(f.stream, f.field, f.value, now);
+        fresh.prev = [...(cur.prev ?? []), summarize(cur)].slice(-5);
+        cur = fresh;
+      }
+    }
+    const { id: _id, ...rest } = cur as CStream;
+    const next = { ...rest, rev: (doc?.rev ?? 0) + 1 };
+    const writeConcern = { w: 1 as const, j: true };
+    try {
+      if (!doc) {
+        await coll.insertOne({ _id: id as never, ...next }, { writeConcern });
+        return;
+      }
+      const res = await coll.replaceOne({ _id: id as never, rev: (doc.rev ?? null) as never }, next, { writeConcern });
+      if (res.matchedCount) return;
+    } catch (e) {
+      if ((e as { code?: number }).code !== 11000) throw e; // alt proces a creat fluxul chiar acum: reluăm
+    }
+    await new Promise((r) => setTimeout(r, Math.random() * 20));
+  }
+  throw new Error(`[integration] starea fluxului ${id} se schimbă prea des`);
 }
 
 /** Înregistrează numerele din mesajele tocmai salvate. Aruncă dacă starea nu se poate salva. */
 export async function trackCounters(items: unknown[], now: number): Promise<void> {
   const found = items.flatMap(countersOf);
   if (!found.length) return;
-  const map = await streams();
-  const touched = new Set<string>();
-  for (const f of found) { // fără await aici: tot lotul se înregistrează într-o singură bucată, în ordinea sosirii
-    const cur = map.get(f.stream);
-    if (!cur) map.set(f.stream, newStream(f.stream, f.field, f.value, now));
-    else if (observe(cur, f.value, now) === "restart") {
-      // expeditorul și-a șters contorul și o ia de la capăt: seria veche rămâne ca rezumat, seria nouă începe de la acest număr
-      const fresh = newStream(f.stream, f.field, f.value, now);
-      fresh.prev = [...(cur.prev ?? []), summarize(cur)].slice(-5);
-      map.set(f.stream, fresh);
-    }
-    touched.add(f.stream);
+  const byStream = new Map<string, Found[]>();
+  for (const f of found) {
+    const list = byStream.get(f.stream);
+    if (list) list.push(f);
+    else byStream.set(f.stream, [f]);
   }
-  const s = st();
-  const write = s.chain.then(async () => {
-    const coll = await col<Document>(COUNTERS);
-    await Promise.all([...touched].map((id) => {
-      const cur = map.get(id);
-      if (!cur) return null;
-      const { id: _id, ...rest } = cur;
-      return coll.replaceOne({ _id: _id as never }, rest as never, { upsert: true, writeConcern: { w: 1, j: true } });
-    }));
-  });
-  s.chain = write.catch(() => undefined);
-  try {
-    await write;
-  } catch (e) {
-    s.map = null; // memoria se reia din baza de date
-    throw e;
-  }
+  await queued(() => Promise.all([...byStream].map(([id, list]) => applyStream(id, list, now))));
 }
 
 export type CounterRow = {
@@ -68,8 +77,8 @@ export type CounterRow = {
 };
 
 export async function counterReport(): Promise<{ streams: CounterRow[] }> {
-  const map = await streams();
-  const rows = [...map.values()].map((s): CounterRow => {
+  const docs = (await (await col<Document>(COUNTERS)).find({}).toArray()) as unknown as Stored[];
+  const rows = docs.map(fromDoc).map((s): CounterRow => {
     const gaps = s.missing.slice(-100).reverse().map(([from, to, at]) => ({ from, to, size: to - from + 1, at }));
     return {
       id: s.id, field: s.field, first: s.first, last: s.max, expected: s.max - s.first + 1, received: s.received, lost: lostOf(s), dup: s.dup, late: s.late,
@@ -82,13 +91,9 @@ export async function counterReport(): Promise<{ streams: CounterRow[] }> {
 
 /** „Test nou”: șterge un flux (sau toate). */
 export async function resetCounters(id: string | "all"): Promise<void> {
-  const s = st();
-  const write = s.chain.then(async () => {
+  await queued(async () => {
     const coll = await col<Document>(COUNTERS);
     if (id === "all") await coll.deleteMany({});
     else await coll.deleteOne({ _id: id as never });
   });
-  s.chain = write.catch(() => undefined);
-  await write;
-  s.map = null;
 }

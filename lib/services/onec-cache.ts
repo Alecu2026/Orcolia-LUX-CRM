@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../prisma";
 import { DEMO } from "../demo";
+import { announce, changedElsewhere } from "../cluster";
 import { ONEC_COLUMNS } from "../apa-canal-1c";
 import type { OneCPayload, OneCTuple } from "../onec-table";
 
@@ -35,6 +36,11 @@ const slot = (): Slot => (g.__onec ??= { snaps: new Map(), building: new Map(), 
 /** Ceva s-a schimbat (import 1C, facturi, plătitori): următoarea citire reface lista. Nu aruncă niciodată. */
 export function invalidateOneC(): void {
   slot().dirtyAt = Date.now();
+  announce("onec");
+}
+
+function syncPeers(): void {
+  if (changedElsewhere("onec")) slot().dirtyAt = Date.now();
 }
 
 /** Perioada primită din URL adusă la una validă pentru snapshot („latest” sau „YYYY-MM”); „all” NU se ține în memorie (null). */
@@ -101,6 +107,7 @@ async function periodIndexViaScan(): Promise<PeriodIndex> {
 
 /** Cel mai recent document al fiecărui abonat (id → data documentului) + lunile disponibile; o singură citire cu câmpuri mici, partajată între perioade. */
 async function periodIndex() {
+  syncPeers();
   const s = slot();
   if (s.index && s.index.at > s.dirtyAt && Date.now() - s.index.at < TTL_MS) return s.index;
   if (!s.indexBuilding) {

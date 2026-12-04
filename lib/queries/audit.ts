@@ -2,7 +2,7 @@ import "server-only";
 import { prisma } from "../prisma";
 import { DEMO } from "../demo";
 import type { Prisma } from "@prisma/client";
-import { unstable_cache } from "next/cache";
+import { sharedCache } from "../cache-tags";
 import { zonedToUtc } from "../date";
 import { cappedCount, memoQuery, pageableTotal } from "../log-count";
 import { AUDIT_ALL_CAP, AUDIT_NEXT_CHUNK, AUDIT_PAGE_SIZES, AUDIT_DEFAULT_PAGE_SIZE, type AuditFilterState } from "../audit-meta";
@@ -209,7 +209,7 @@ export function filterFromState(f: AuditFilterState, page?: number, pageSize?: n
 }
 
 /** Toți utilizatorii (și cei dezactivați / cu jurnale vechi) pentru filtrul „Utilizator”. */
-export const auditUserOptions = unstable_cache(
+export const auditUserOptions = sharedCache(
   async (): Promise<{ id: string; name: string }[]> => {
     if (DEMO) return [];
     return prisma.user.findMany({ select: { id: true, name: true }, orderBy: { name: "asc" } });

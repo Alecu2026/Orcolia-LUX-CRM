@@ -9,7 +9,7 @@ HTTPS, scalare); pe un server propriu le faci tu. Mai jos: ce trebuie, în ordin
 - **MongoDB** accesibil din server (`DATABASE_URL`).
 - **HTTPS** în fața aplicației (nginx/Caddy). Fără HTTPS, autentificarea nu merge (cookie-ul de sesiune e `secure` în producție), iar aplicația
   PWA și notificările push nu funcționează.
-- Rulează **o singură instanță** (nu `pm2 -i max`): limitarea cererilor se ține în memoria procesului.
+- Mai multe procese merg doar prin `ecosystem.config.js` (secțiunea 2b), pe **un singur server**: procesele se anunță între ele prin fișiere din `logs/cluster/`.
 
 ## 2. Instalare / actualizare (după fiecare `git pull`)
 
@@ -30,7 +30,9 @@ Pornire: `npm run start` (implicit portul 3000; `PORT=3010 npm run start` pentru
 
 Pașii de mai sus (pull, `npm ci`, `prisma generate`, build, restart) sunt automatizați:
 
-- `ecosystem.config.js` pornește două procese pm2: aplicația (`crm`, un singur proces) și `crm-autodeploy`, care o dată pe minut verifică GitHub-ul și, la un commit nou, rulează `deploy/deploy.sh`.
+- `ecosystem.config.js` pornește aplicația (`crm`) în mod **cluster** (implicit 2 procese; `PM2_INSTANCES=4` sau `max` în `.env`) și `crm-autodeploy`, care o dată pe minut verifică GitHub-ul și, la un commit nou, rulează `deploy/deploy.sh`.
+  Cronurile din aplicație și coada integrării rulează doar în primul proces. Fiecare proces poate ajunge la `PM2_HEAP_MB` memorie (implicit 2048): socotește memoria serverului.
+- **De unde se trage codul:** `REPO` din `ecosystem.config.js`, sau `GIT_REPO=...` în `.env` (acolo dacă link-ul conține un token). Dacă îl schimbi, următoarea verificare trece pe noul repo.
 - `deploy/deploy.sh` (se poate rula și manual: `bash deploy/deploy.sh`): `git pull --ff-only`, `npm ci` doar dacă s-au schimbat dependențele, `prisma generate`, build, reload pm2 și verificare (`GET /login`).
   Dacă build-ul pică sau aplicația nu răspunde, revine la commit-ul anterior, îl reține în `logs/.failed-commit` și nu îl mai reîncearcă; un commit nou da.
 - Dacă `prisma/schema.prisma` s-a schimbat, deploy-ul te avertizează. Câmpurile noi opționale merg fără pași în plus; pentru indexuri sau modele noi rulezi `npm run db:push`
@@ -41,7 +43,8 @@ Pașii de mai sus (pull, `npm ci`, `prisma generate`, build, restart) sunt autom
 
 ```bash
 npm i -g pm2
-git clone <repo> crm && cd crm && cp .env.example .env     # completează .env
+git clone https://github.com/Alecu2026/Orcolia-LUX-CRM.git crm && cd crm
+nano .env                                                   # copiază .env-ul aplicației (nu e în repo)
 bash deploy/deploy.sh                                       # construiește și pornește aplicația
 pm2 start ecosystem.config.js --only crm-autodeploy         # pornește și deploy-ul automat
 pm2 save && pm2 startup                                     # repornire după restartul serverului (rulează comanda pe care o afișează)
@@ -49,7 +52,7 @@ pm2 install pm2-logrotate                                   # logurile din logs/
 ```
 
 Dacă pe server există deja un proces `crm` pornit cu `pm2 start npm --name crm -- run start`, înlocuiește-l o singură dată: `pm2 delete crm`, apoi pașii de mai sus
-(un `reload` nu preia comanda nouă). Aplicația ascultă pe portul **3000**, fixat în `ecosystem.config.js` (nginx trimite spre el). Variabile opționale în `.env`: `PM2_NAME` (implicit `crm`), `PM2_HEAP_MB` (memoria aplicației, implicit 2048),
+(un `reload` nu preia comanda nouă). Aplicația ascultă pe portul **3000**, fixat în `ecosystem.config.js` (nginx trimite spre el). Variabile opționale în `.env`: `PM2_NAME` (implicit `crm`), `PM2_INSTANCES` (implicit 2), `GIT_REPO`, `PM2_HEAP_MB` (memoria fiecărui proces, implicit 2048),
 `BUILD_HEAP_MB` (memoria build-ului, implicit 4096), `AUTO_DB_PUSH=1`. Exemplu nginx: `deploy/nginx.conf.example`. Joburile din crontab (secțiunea 4) rămân separate.
 
 ## 3. Variabile de mediu

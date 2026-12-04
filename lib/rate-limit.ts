@@ -1,4 +1,5 @@
-/** Sliding-window rate limiter în memorie. Potrivit pentru Vercel Edge/Node. */
+/** Sliding-window rate limiter în memorie. Potrivit pentru Vercel Edge/Node. În cluster fiecare proces numără separat, deci primește partea lui din limită. */
+import { instanceCount } from "./cluster";
 
 type Window = { count: number; resetAt: number };
 const store = new Map<string, Window>();
@@ -27,5 +28,5 @@ export function isRateLimited(key: string, max: number, windowMs: number): boole
     return false;
   }
   win.count++;
-  return win.count > max;
+  return win.count > Math.max(1, Math.ceil(max / instanceCount()));
 }

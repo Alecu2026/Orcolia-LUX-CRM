@@ -1,5 +1,5 @@
 import "server-only";
-import { unstable_cache } from "next/cache";
+import { sharedCache } from "../cache-tags";
 import { prisma } from "../prisma";
 import { DEMO } from "../demo";
 import type { InvoiceStatus, InvoiceKind, Prisma } from "@prisma/client";
@@ -290,7 +290,7 @@ export async function getApaCanalMonthlyForForm(clientId: string, issueDate: Dat
 
 // --- Date reactive pentru formularul de creare ---
 
-export const invoiceProjectOptions = unstable_cache(
+export const invoiceProjectOptions = sharedCache(
   async (): Promise<{ id: string; name: string; clientId: string | null }[]> => {
     if (DEMO) return [];
     return prisma.project.findMany({

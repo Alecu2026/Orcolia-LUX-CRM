@@ -1,4 +1,5 @@
 import "server-only";
+import { announce, changedElsewhere } from "./cluster";
 
 /**
  * Cache în memoria procesului pentru portalul clienților — scopul: o cerere de pagină să atingă baza de date cât mai puțin (cu mii de clienți conectați,
@@ -13,7 +14,7 @@ import "server-only";
  * IMPORTANT: în producție paginile și acțiunile serverului primesc instanțe SEPARATE ale unui modul (pachete diferite), deci o variabilă obișnuită de modul
  * nu ar fi comună: o invalidare făcută dintr-o acțiune n-ar ajunge la cache-ul paginii. De aceea toată starea stă pe `globalThis`, unică în proces.
  *
- * La un server cu mai multe procese, fiecare proces are cache-ul lui: o scriere făcută într-un proces se vede în celelalte cel mult `TTL` secunde mai târziu.
+ * În cluster fiecare proces are cache-ul lui; orice invalidare se anunță celorlalte (lib/cluster.ts), care își golesc tot cache-ul portalului.
  * `PORTAL_CACHE_TTL_MS=0` dezactivează tot (valoare implicită: 30 000).
  */
 
@@ -47,6 +48,7 @@ function prune(m: Map<string, unknown>) {
 // ── sesiuni ─────────────────────────────────────────────────────────────────────────────────────
 export function getCachedSession<T>(tokenHash: string): T | undefined {
   if (PORTAL_TTL_MS === 0) return undefined;
+  sync();
   const hit = S.sessions.get(tokenHash);
   if (!hit) return undefined;
   if (hit.until <= Date.now()) {
@@ -59,6 +61,7 @@ export function getCachedSession<T>(tokenHash: string): T | undefined {
 /** `expiresAtMs`: sesiunea nu e ținută în cache peste expirarea ei reală. */
 export function putCachedSession(tokenHash: string, clientId: string, val: unknown, expiresAtMs: number) {
   if (PORTAL_TTL_MS === 0) return;
+  sync();
   S.sessions.set(tokenHash, { until: Math.min(Date.now() + PORTAL_TTL_MS, expiresAtMs), val });
   let set = S.sessionsByClient.get(clientId);
   if (!set) S.sessionsByClient.set(clientId, (set = new Set()));
@@ -69,6 +72,7 @@ export function putCachedSession(tokenHash: string, clientId: string, val: unkno
 
 export function evictCachedSession(tokenHash: string) {
   S.sessions.delete(tokenHash);
+  announce("portal");
 }
 
 /** Toate sesiunile unui client (reset de acces, schimbare de parolă): ies imediat din cache-ul acestui proces. */
@@ -76,6 +80,7 @@ export function evictClientSessions(clientId: string) {
   const set = S.sessionsByClient.get(clientId);
   if (set) for (const h of set) S.sessions.delete(h);
   S.sessionsByClient.delete(clientId);
+  announce("portal");
 }
 
 // ── date ale clientului ─────────────────────────────────────────────────────────────────────────
@@ -85,6 +90,7 @@ export type PortalKind = (typeof KINDS)[number];
 
 export async function cachedForClient<T>(kind: PortalKind, clientId: string, build: () => Promise<T>): Promise<T> {
   if (PORTAL_TTL_MS === 0) return build();
+  sync();
   const key = `${kind}:${clientId}`;
   const hit = S.data.get(key);
   if (hit && hit.epoch === S.epoch && hit.until > Date.now()) return hit.val as T;
@@ -93,6 +99,7 @@ export async function cachedForClient<T>(kind: PortalKind, clientId: string, bui
   const startEpoch = S.epoch;
   const p: Promise<T> = build()
     .then((val) => {
+      sync();
       // dacă între timp s-a invalidat ceva, rezultatul e servit acestei cereri, dar nu rămâne în cache
       if (S.epoch === startEpoch && S.flights.get(key) === p) {
         S.data.set(key, { until: Date.now() + PORTAL_TTL_MS, epoch: S.epoch, val });
@@ -115,18 +122,34 @@ export function invalidatePortalClient(clientId: string | null | undefined) {
     S.data.delete(key);
     S.flights.delete(key); // o execuție pornită înainte de scriere nu mai are voie să pună în cache date vechi
   }
+  announce("portal");
 }
 
 /** Date schimbate în masă (import / sincronizare 1C, scadențe): cache-ul tuturor clienților e depășit. */
 export function bumpPortalEpoch() {
+  dropData();
+  announce("portal");
+}
+
+function dropData() {
   S.epoch++;
   S.data.clear();
   S.flights.clear();
 }
 
+/** Alt proces a invalidat ceva din portal: golim tot (cache-ul e oricum scurt). */
+function sync() {
+  if (!changedElsewhere("portal")) return;
+  S.sessions.clear();
+  S.sessionsByClient.clear();
+  S.templates = null;
+  dropData();
+}
+
 // ── șabloanele de cereri (comune tuturor clienților) ────────────────────────────────────────────
 export function getCachedTemplates<T>(): T | undefined {
   if (PORTAL_TTL_MS === 0) return undefined;
+  sync();
   return S.templates && S.templates.until > Date.now() ? (S.templates.val as T) : undefined;
 }
 export function putCachedTemplates(val: unknown) {
@@ -134,4 +157,5 @@ export function putCachedTemplates(val: unknown) {
 }
 export function invalidatePortalTemplates() {
   S.templates = null;
+  announce("portal");
 }

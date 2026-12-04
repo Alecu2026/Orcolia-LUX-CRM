@@ -1,4 +1,5 @@
 import "server-only";
+import { announce, changedElsewhere } from "../cluster";
 import { prisma } from "../prisma";
 import { DEMO } from "../demo";
 import { listRoutes, toRouteDto } from "./meter-route-data";
@@ -257,6 +258,11 @@ const BUNDLE_TTL_MS = 15_000;
 
 /** Se apelează după orice modificare a rutelor sau a neregulilor (următoarea afișare reface calculul). */
 export function invalidateRoutesBundle(): void {
+  dropBundle();
+  announce("routes");
+}
+
+function dropBundle(): void {
   bundleMemo = null;
   optionsMemo = null;
 }
@@ -266,6 +272,7 @@ export function invalidateRoutesBundle(): void {
  * neregulile (până la 1000, filtrate apoi în browser) și cititorii. Memorat 15 s; `fresh` ocolește memoria („Reîmprospătează”).
  */
 export async function getRoutesBundle(opts: { fresh?: boolean } = {}): Promise<RoutesBundle> {
+  if (changedElsewhere("routes")) dropBundle();
   if (!opts.fresh && bundleMemo && Date.now() - bundleMemo.at < BUNDLE_TTL_MS) return bundleMemo.value;
   if (bundleInflight) return bundleInflight;
   bundleInflight = (async () => {

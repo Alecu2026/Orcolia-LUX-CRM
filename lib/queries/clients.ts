@@ -1,5 +1,5 @@
 import "server-only";
-import { unstable_cache } from "next/cache";
+import { sharedCache } from "../cache-tags";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../prisma";
 import { DEMO, demoClients } from "../demo";
@@ -150,7 +150,7 @@ export async function clientBrief(id: string): Promise<ClientHit | null> {
  * pagină: ~2,7 MB de HTML și ~19.000 de <option> într-un singur filtru (blocaj pe telefon).
  * Plătitorii se caută din Plătitori / căutarea de clienți, nu dintr-un dropdown.
  */
-export const crmClientOptions = unstable_cache(
+export const crmClientOptions = sharedCache(
   async (): Promise<{ id: string; name: string }[]> => {
     if (DEMO) return [];
     // `distinct` din Prisma aduce TOATE documentele și le deduplică în memorie (secunde la zeci de mii de task-uri): grupăm în baza de date.

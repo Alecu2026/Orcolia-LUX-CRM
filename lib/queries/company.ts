@@ -1,5 +1,5 @@
 import "server-only";
-import { unstable_cache } from "next/cache";
+import { sharedCache } from "../cache-tags";
 import { prisma } from "../prisma";
 import { DEMO } from "../demo";
 import type { QuietHoursConfig } from "../quiet-hours";
@@ -121,7 +121,7 @@ export async function getQuietHoursSettings(): Promise<QuietHoursConfig> {
 }
 
 /** Datele companiei (singleton). Cache cross-request. */
-export const getCompanySettings = unstable_cache(
+export const getCompanySettings = sharedCache(
   async (): Promise<Company> => {
     if (DEMO) return { ...DEFAULTS, companyName: "Compania Demo SRL" };
     const row = await prisma.companySettings.findUnique({

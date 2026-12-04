@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { after } from "next/server";
 import { prisma } from "../prisma";
 import { DEMO } from "../demo";
+import { announce, changedElsewhere } from "../cluster";
 import { buildMeterStatic, parseMeterId } from "../queries/meters";
 import { getSectorMap } from "./meter-route-data";
 import { getPayerSnap, type PayerSnap } from "./payer-cache";
@@ -129,6 +130,7 @@ function agedOut(s: StaticSnap): StaticSnap {
 
 async function getMeterStatic(): Promise<StaticSnap> {
   if (DEMO) return { version: "demo", builtAt: Date.now(), rows: [] };
+  if (changedElsewhere("meters")) slCheckedAt = 0;
   if (sDirtyBuild) return sDirtyBuild;
   const now = Date.now();
   if (sl1 && localDirtyAt <= sl1.builtAt && now - slCheckedAt < META_CHECK_MS) return agedOut(sl1);
@@ -168,6 +170,7 @@ export async function invalidateMeters(): Promise<void> {
   } catch (e) {
     console.error("[meter-cache] nu am putut marca modificarea:", e);
   }
+  announce("meters");
   scheduleRebuild(REBUILD_DELAY_MS, "după sincronizarea 1C");
 }
 

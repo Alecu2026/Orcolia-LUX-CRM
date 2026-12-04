@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { prisma } from "../prisma";
 import { DEMO, demoCategories } from "../demo";
-import { lookupEpoch } from "../lookup-memory";
+import { lookupEpoch, syncLookups } from "../lookup-memory";
 
 export type CategoryLite = {
   id: string;
@@ -20,6 +20,7 @@ const cg = globalThis as unknown as { __categoryList?: { at: number; v: Category
 export const listCategories = cache(
   async (): Promise<CategoryLite[]> => {
     if (DEMO) return demoCategories;
+    syncLookups();
     const hit = cg.__categoryList;
     if (hit && Date.now() - hit.at < CATEGORY_TTL_MS) return hit.v;
     const epoch = lookupEpoch();
