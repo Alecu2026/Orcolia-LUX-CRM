@@ -1,0 +1,132 @@
+/**
+ * Proxy-ul paginii unui device (CRM pe https, device pe http): rescrierea adreselor, ca tot ce cere pagina să treacă tot prin CRM, și scriptul pus în pagină.
+ * Fără importuri.
+ *
+ * Adresa „/cale” a device-ului devine „/api/dp/<cheie>/cale” (bara de la sfârșit rămâne: vezi next.config.mjs).
+ */
+
+export const PROXY_ROOT = "/api/dp/";
+
+/** O adresă din pagină: cele de pe device (absolute sau „/…”) trec prin proxy; relative și externe rămân. */
+export function rewriteUrl(value: string, host: string, prefix: string): string {
+  const v = value.trim();
+  if (v.startsWith("/") && !v.startsWith("//")) return v.startsWith(PROXY_ROOT) ? value : prefix + v;
+  if (!/^(https?:)?\/\//i.test(v)) return value;
+  try {
+    const u = new URL(v, "http://x");
+    return u.host === host ? prefix + u.pathname + u.search + u.hash : value;
+  } catch {
+    return value;
+  }
+}
+
+export function rewriteCss(css: string, host: string, prefix: string): string {
+  return css.replace(/(url\(\s*|@import\s+)(["']?)((?:https?:)?\/[^"')\s;]*)/gi, (_, head: string, quote: string, url: string) => head + quote + rewriteUrl(url, host, prefix));
+}
+
+/** Doar navigările scrise direct în cod („location.href = '/pagina'”): restul cererilor le prinde scriptul din pagină. */
+export function rewriteJs(js: string, prefix: string): string {
+  return js.replace(/(\blocation(?:\.href|\.pathname)?\s*=\s*|\blocation\.(?:replace|assign)\(\s*)(["'`])\/(?!\/|api\/dp\/)/g, (_, head: string, quote: string) => `${head}${quote}${prefix}/`);
+}
+
+export function rewriteHtml(html: string, host: string, prefix: string, script: string): string {
+  let out = html.replace(/<[a-zA-Z][^<>]*>/g, (tag) => {
+    if (/^<meta\b/i.test(tag) && /content-security-policy/i.test(tag)) return "";
+    let t = tag.replace(/\s(integrity)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+    t = t.replace(/(\s(?:src|href|action|formaction|poster|background|data)\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi, (_, head: string, d?: string, s?: string, bare?: string) => {
+      const quote = d !== undefined ? '"' : s !== undefined ? "'" : "";
+      return head + quote + rewriteUrl(d ?? s ?? bare ?? "", host, prefix) + quote;
+    });
+    if (/^<meta\b/i.test(t) && /refresh/i.test(t)) t = t.replace(/(url\s*=\s*['"]?)(\/[^'">]*)/i, (_, head: string, url: string) => head + rewriteUrl(url, host, prefix));
+    return t;
+  });
+  out = rewriteJs(rewriteCss(out, host, prefix), prefix);
+  const tag = `<script>${script}</script>`;
+  const at = /<head\b[^>]*>/i.exec(out) ?? /<html\b[^>]*>/i.exec(out) ?? /<!doctype[^>]*>/i.exec(out);
+  return at ? out.slice(0, at.index + at[0].length) + tag + out.slice(at.index + at[0].length) : tag + out;
+}
+
+export type ShimConfig = {
+  prefix: string;
+  /** host:port al device-ului */
+  host: string;
+  /** cookie-urile vizibile din JavaScript */
+  cookies: Record<string, string>;
+  local: Record<string, string>;
+  session: Record<string, string>;
+  login: { user: string; password: string } | null;
+  /** pagina din CRM la care duce butonul „← CRM” (apare doar când pagina device-ului ocupă toată fila) */
+  back: string;
+};
+
+/**
+ * Pagina stă într-un cadru izolat (fără acces la CRM), deci localStorage și cookie-urile din JavaScript nu există acolo: scriptul le înlocuiește cu unele ținute pe server.
+ * Tot el trece prin proxy cererile făcute din cod și completează formularul de logare.
+ */
+const SHIM = String.raw`(function(c){
+if(window.__dp)return;window.__dp=1;
+var P=c.prefix,XP=XMLHttpRequest.prototype,XO=XP.open,XS=XP.send,XH=XP.setRequestHeader,own=Object.prototype.hasOwnProperty;
+function fix(u){
+ if(u===undefined||u===null)return u;var s=String(u);
+ if(!s||/^(data:|blob:|javascript:|about:|mailto:|tel:|#)/i.test(s))return u;
+ var a;try{a=new URL(s,document.baseURI)}catch(e){return u}
+ if(!/^https?:$/.test(a.protocol))return u;
+ if((a.host===location.host&&a.pathname.indexOf("/api/dp/")!==0)||a.host===c.host)return location.origin+P+a.pathname+a.search+a.hash;
+ return u}
+function api(body){try{var x=new XMLHttpRequest();XO.call(x,"POST",P+"/__dp",false);XH.call(x,"Content-Type","text/plain");XS.call(x,JSON.stringify(body))}catch(e){}}
+XP.open=function(m,u){var a=[].slice.call(arguments);a[1]=fix(u);return XO.apply(this,a)};
+if(window.fetch){var F=window.fetch;window.fetch=function(i,o){if(typeof i==="string"||i instanceof URL)i=fix(i);else if(i&&i.url){var n=fix(i.url);if(n!==i.url)i=new Request(n,i)}return F.call(this,i,o)}}
+var W=window.open;window.open=function(u){var a=[].slice.call(arguments);if(a.length)a[0]=fix(u);return W.apply(this,a)};
+[["HTMLImageElement","src"],["HTMLScriptElement","src"],["HTMLIFrameElement","src"],["HTMLSourceElement","src"],["HTMLLinkElement","href"],["HTMLAnchorElement","href"],["HTMLFormElement","action"]].forEach(function(p){
+ var K=window[p[0]],d=K&&Object.getOwnPropertyDescriptor(K.prototype,p[1]);
+ if(d&&d.set)Object.defineProperty(K.prototype,p[1],{configurable:true,enumerable:d.enumerable,get:d.get,set:function(v){d.set.call(this,fix(v))}})});
+var SA=Element.prototype.setAttribute,ABS=/^(\/|https?:)/i,NAMES=["src","href","action","formaction"];
+Element.prototype.setAttribute=function(n,v){if(NAMES.indexOf(String(n).toLowerCase())>=0&&ABS.test(String(v)))v=fix(v);return SA.call(this,n,v)};
+function sweep(el){NAMES.forEach(function(n){var v=el.getAttribute&&el.getAttribute(n);if(v&&ABS.test(v)){var f=fix(v);if(f!==v)SA.call(el,n,f)}})}
+new MutationObserver(function(l){l.forEach(function(m){[].forEach.call(m.addedNodes,function(n){if(n.nodeType!==1)return;sweep(n);[].forEach.call(n.querySelectorAll("[src],[href],[action],[formaction]"),sweep)})})}).observe(document.documentElement,{childList:true,subtree:true});
+var FS=HTMLFormElement.prototype.submit;HTMLFormElement.prototype.submit=function(){sweep(this);return FS.call(this)};
+document.addEventListener("submit",function(e){sweep(e.target)},true);
+function storage(kind,data){
+ function save(){api({k:kind,v:data})}
+ var base={getItem:function(k){return own.call(data,k)?data[k]:null},setItem:function(k,v){data[k]=String(v);save()},removeItem:function(k){delete data[k];save()},clear:function(){Object.keys(data).forEach(function(k){delete data[k]});save()},key:function(i){var k=Object.keys(data)[i];return k===undefined?null:k}};
+ var box=new Proxy(base,{get:function(t,k){if(k==="length")return Object.keys(data).length;if(own.call(t,k))return t[k];return own.call(data,k)?data[k]:undefined},set:function(t,k,v){t.setItem(k,v);return true},deleteProperty:function(t,k){t.removeItem(k);return true},has:function(t,k){return own.call(t,k)||own.call(data,k)},ownKeys:function(){return Object.keys(data)},getOwnPropertyDescriptor:function(t,k){if(own.call(data,k))return{value:data[k],writable:true,enumerable:true,configurable:true}}});
+ try{Object.defineProperty(window,kind+"Storage",{configurable:true,get:function(){return box}})}catch(e){}}
+storage("local",c.local);storage("session",c.session);
+var jar=c.cookies;
+try{Object.defineProperty(document,"cookie",{configurable:true,get:function(){return Object.keys(jar).map(function(n){return n+"="+jar[n]}).join("; ")},set:function(s){
+ var parts=String(s).split(";"),kv=parts.shift(),i=kv.indexOf("=");if(i<1)return;var n=kv.slice(0,i).trim(),v=kv.slice(i+1).trim();
+ var dead=parts.some(function(a){var m=/^\s*(max-age|expires)\s*=\s*(.*)$/i.exec(a);if(!m)return false;return m[1].toLowerCase()==="max-age"?Number(m[2])<=0:Date.parse(m[2])<Date.now()});
+ if(dead)delete jar[n];else jar[n]=v;api({k:"cookie",n:n,v:dead?null:v})}})}catch(e){}
+if(window.top===window)document.addEventListener("DOMContentLoaded",function(){
+ var b=document.createElement("button");b.type="button";b.id="__dp-back";b.textContent="\u2190 CRM";
+ b.style.cssText="position:fixed;left:8px;bottom:8px;z-index:2147483647;padding:8px 14px;border:0;border-radius:8px;background:#2563eb;color:#fff;font:600 13px system-ui;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.35)";
+ b.onclick=function(){location.href=location.origin+c.back};document.documentElement.appendChild(b)});
+var L=c.login;if(!L)return;
+var BUTTON=/^\s*(log ?-?in|sign ?-?in|connect|conect|autentific|intr[aă]|войти|вход|подключ|submit$|ok$)/i;
+function visible(el){return !el.disabled&&el.getClientRects().length>0&&getComputedStyle(el).visibility!=="hidden"}
+function setValue(el,v){el.focus();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(el,v);["input","change"].forEach(function(t){el.dispatchEvent(new Event(t,{bubbles:true}))});el.dispatchEvent(new KeyboardEvent("keyup",{bubbles:true}))}
+function press(scope,pw){
+ var all=[].filter.call(scope.querySelectorAll('button,input[type="submit"],input[type="button"],input[type="image"],a,[role="button"]'),visible);
+ var named=all.filter(function(b){return BUTTON.test(b.innerText||b.value||b.getAttribute("aria-label")||b.title||"")})[0];
+ if(named)return named.click();
+ var f=pw.form;if(f){var first=f.querySelector('button:not([type="button"]):not([type="reset"]),input[type="submit"]');return first?first.click():f.requestSubmit()}
+ ["keydown","keypress","keyup"].forEach(function(t){pw.dispatchEvent(new KeyboardEvent(t,{key:"Enter",code:"Enter",keyCode:13,which:13,bubbles:true}))})}
+var started=Date.now(),timer=setInterval(function(){
+ var pw=[].filter.call(document.querySelectorAll('input[type="password"]'),visible)[0];
+ if(!pw){if(Date.now()-started>30000)clearInterval(timer);return}
+ clearInterval(timer);var scope=pw.form||document;
+ var texts=[].filter.call(scope.querySelectorAll("input"),function(i){return ["text","email","tel"].indexOf(i.type)>=0&&visible(i)});
+ var before=texts.filter(function(i){return i.compareDocumentPosition(pw)&Node.DOCUMENT_POSITION_FOLLOWING});
+ var user=before[before.length-1]||texts[0];
+ if(user&&L.user)setValue(user,L.user);
+ else if(L.user){var want=L.user.toLowerCase();[].some.call(scope.querySelectorAll("select"),function(s){var o=[].filter.call(s.options,function(o){return o.value.toLowerCase()===want||o.text.trim().toLowerCase()===want})[0];if(!o)return false;s.value=o.value;s.dispatchEvent(new Event("change",{bubbles:true}));return true})}
+ if(L.password)setValue(pw,L.password);
+ api({k:"done"});if(L.password)setTimeout(function(){press(scope,pw)},300)},400);
+})`;
+
+/** Scriptul cu datele lui. Pagina se trimite octet cu octet (latin1), deci tot scriptul trebuie să fie ASCII; în date lipsește și „<”, ca să nu se închidă singur. */
+export function shimScript(config: ShimConfig): string {
+  const escape = (ch: string) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`;
+  const data = JSON.stringify(config).replace(/</g, escape);
+  return `${SHIM}(${data});`.replace(/[\u0080-\uffff]/g, escape);
+}

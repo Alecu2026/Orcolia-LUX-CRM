@@ -23,14 +23,22 @@ const nextConfig = {
       path: { browser: "./lib/empty-module.cjs" },
     },
   },
+  // Paginile device-urilor (/api/dp/…) au nevoie de bara de la sfârșit („/admin/”), altfel linkurile lor relative se strică; pentru restul, redirectul fără bară e refăcut mai jos.
+  skipTrailingSlashRedirect: true,
   // Antete de securitate pe toate răspunsurile. Content-Security-Policy (cu nonce per cerere) se pune în proxy.ts, nu aici.
   async headers() {
     return [
       {
-        source: "/:path*",
+        // nu și pe paginile device-urilor aduse prin CRM (/api/dp/…): acolo cadrele din cadru și fișierele cu tip greșit ale device-ului trebuie să meargă (izolarea o face CSP „sandbox”)
+        source: "/((?!api/dp/).*)",
         headers: [
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "SAMEORIGIN" },
+        ],
+      },
+      {
+        source: "/:path*",
+        headers: [
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           { key: "Permissions-Policy", value: "camera=(self), microphone=(self), geolocation=(self), payment=(), usb=(), interest-cohort=()" },
           { key: "Strict-Transport-Security", value: "max-age=31536000" },
@@ -42,6 +50,7 @@ const nextConfig = {
   // Portalul client: „tickets” → „cereri”. Linkurile vechi (din emailuri deja trimise) merg în continuare.
   async redirects() {
     return [
+      { source: "/:path((?!api/dp/).+)/", destination: "/:path", permanent: true },
       { source: "/portal/tickets", destination: "/portal/cereri", permanent: true },
       { source: "/portal/tickets/:id", destination: "/portal/cereri/:id", permanent: true },
     ];

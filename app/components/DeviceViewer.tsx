@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { deviceConnectAction, logDeviceOpenAction, type DeviceLogin } from "@/app/actions/devices";
+import { deviceConnectAction, deviceProxyAction, logDeviceOpenAction, type DeviceLogin } from "@/app/actions/devices";
 import { useToast } from "./toast";
 import { useT } from "@/lib/i18n/context";
 
@@ -41,10 +41,15 @@ type Session = {
   /** CRM pe https, pagină pe http. */
   insecure: boolean;
   local: boolean;
+  /** Pagina adusă prin serverul CRM (adresa pentru cadru). */
+  proxy: string | null;
+  /** De ce nu poate serverul CRM să ajungă la device. */
+  unreachable: string | null;
 };
 
 /**
- * Pagina device-ului în interiorul CRM-ului. Ce nu merge în cadru (logare prin cookie, http public într-un CRM https) se deschide într-o fereastră așezată peste CRM.
+ * Pagina device-ului în interiorul CRM-ului. Se aduce prin serverul CRM, ca să meargă de pe orice calculator, fără VPN (ajunge la device doar serverul); dacă serverul nu ajunge la el,
+ * rămâne calea directă din browser, care merge doar când calculatorul e în rețeaua device-ului.
  */
 export default function DeviceViewer({ deviceId, name, links, address, hasLogin }: { deviceId: string; name: string; links: { label: string; url: string; raw: string }[]; address?: string; hasLogin: boolean }) {
   const t = useT();
@@ -72,8 +77,11 @@ export default function DeviceViewer({ deviceId, name, links, address, hasLogin 
       if (login.error) toast.error(t(login.error));
       const target = new URL(link.url);
       const self = target.origin === window.location.origin;
-      const extension = ping && !self && (await askExtension({ type: "frame", url: link.url, user: login.user, password: login.password }));
-      setSession({ attempt, login, extension, self, insecure: window.location.protocol === "https:" && target.protocol === "http:", local: isLocalHost(target.hostname) });
+      const insecure = window.location.protocol === "https:" && target.protocol === "http:";
+      const via: { url?: string; unreachable?: string } = !self ? await deviceProxyAction(deviceId, link.raw).catch(() => ({})) : {};
+      // prin serverul CRM extensia nu mai are ce face în cadru; rămâne pentru fereastra / fila separată
+      const extension = ping && !self && (via.url ? true : await askExtension({ type: "frame", url: link.url, user: login.user, password: login.password }));
+      setSession({ attempt, login, extension, self, insecure, local: isLocalHost(target.hostname), proxy: via.url ?? null, unreachable: via.unreachable ?? null });
     })();
   }, [attempt, deviceId, hasLogin, link.raw, link.url, t, toast]);
 
@@ -138,10 +146,11 @@ export default function DeviceViewer({ deviceId, name, links, address, hasLogin 
     if (!session) return;
     const { user, password } = session.login;
     const place = bounds();
-    if (session.extension && (await askExtension({ type: kind, url: link.url, user, password, bounds: place }))) return;
+    // adusă prin server: aceeași adresă și în afara cadrului (browserul poate să nu ajungă direct la device)
+    if (!session.proxy && session.extension && (await askExtension({ type: kind, url: link.url, user, password, bounds: place }))) return;
     if (password) copy(password, "Parola copiată");
     const features = kind === "window" ? `popup,left=${place.left},top=${place.top},width=${place.width},height=${place.height},` : "";
-    window.open(link.url, "_blank", `${features}noopener,noreferrer`);
+    window.open(session.proxy ?? link.url, "_blank", `${features}noopener,noreferrer`);
   }
 
   const login = session?.login;
@@ -172,15 +181,16 @@ export default function DeviceViewer({ deviceId, name, links, address, hasLogin 
             </>
           )}
           <button type="button" disabled={!session} onClick={reload} className={small}>⟳ {t("Reîncarcă")}</button>
+          {session?.proxy && <button type="button" onClick={() => window.location.assign(session.proxy!)} title={t("Pentru paginile care nu merg în cadru. Înapoi în CRM: butonul „← CRM” din colțul de jos.")} className={small}>⛶ {t("Pagină întreagă")}</button>}
           <button type="button" disabled={!session} onClick={() => void openOutside("window")} className={primary}>⧉ {t("Fereastră peste CRM")}</button>
           <button type="button" disabled={!session} onClick={() => void openOutside("connect")} className={small}>{t("Filă nouă")} ↗</button>
         </span>
       </div>
 
-      {session?.insecure && session.local && network === "denied" && <p className={warn}>⚠ {t("Accesul la rețeaua locală e blocat pentru CRM. Apasă pe iconița din stânga adresei → Setări site → „Rețea locală” → Permite, apoi „Reîncarcă”.")}</p>}
-      {session?.insecure && session.local && network !== "denied" && network !== "granted" && <p className={warn}>{t("Dacă browserul întreabă de accesul la rețeaua locală, apasă „Permite”. Dacă pagina nu apare (iPhone, Safari, Firefox), folosește „Filă nouă”.")}</p>}
-      {session?.insecure && !session.local && <p className={warn}>⚠ {t("Browserul nu afișează o pagină http în interiorul CRM-ului (https). Apasă „Fereastră peste CRM” sau permite „Conținut nesecurizat” în setările site-ului CRM.")}</p>}
-      {cookies && (
+      {session?.insecure && !session.proxy && session.local && network === "denied" && <p className={warn}>⚠ {t("Accesul la rețeaua locală e blocat pentru CRM. Apasă pe iconița din stânga adresei → Setări site → „Rețea locală” → Permite, apoi „Reîncarcă”.")}</p>}
+      {session?.insecure && !session.proxy && session.local && network !== "denied" && network !== "granted" && <p className={warn}>{t("Dacă browserul întreabă de accesul la rețeaua locală, apasă „Permite”. Dacă pagina nu apare (iPhone, Safari, Firefox), folosește „Filă nouă”.")}</p>}
+      {session && !session.proxy && session.unreachable && !(session.insecure && !session.local) && <p className={warn}>⚠ {t("Serverul CRM nu ajunge la device ({motiv}). Pagina se cere direct din browser și apare doar dacă acest calculator e în rețeaua device-ului.", { motiv: session.unreachable })}</p>}
+      {cookies && !session?.proxy && (
         <p className={`${warn} flex flex-wrap items-center gap-2`}>
           <span>⚠ {t("Device-ul acesta folosește cookie-uri: în interiorul CRM-ului s-ar putea să nu rămâi logat.")}</span>
           <button type="button" onClick={() => void openOutside("window")} className={primary}>⧉ {t("Fereastră peste CRM")}</button>
@@ -192,6 +202,11 @@ export default function DeviceViewer({ deviceId, name, links, address, hasLogin 
           <p className="p-4 text-sm text-ink-soft">{t("Se încarcă…")}</p>
         ) : session.self ? (
           <p className="p-4 text-sm text-ink-soft">{t("Adresa device-ului este chiar a CRM-ului: verifică URL-ul din fișa device-ului.")}</p>
+        ) : session.proxy ? (
+          // izolat de CRM: fără „allow-same-origin”, codul de pe device nu ajunge la datele sau sesiunea CRM-ului
+          <iframe key={session.attempt} src={session.proxy} title={name} allow="fullscreen" sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads" className="size-full border-0 bg-white" />
+        ) : session.insecure && !session.local ? (
+          <p className="p-4 text-sm text-ink-soft">{t("Serverul CRM nu ajunge la device ({motiv}). Verifică adresa și că device-ul e pornit și accesibil de pe server.", { motiv: session.unreachable ?? "—" })}</p>
         ) : (
           // fără „allow-top-navigation”: pagina device-ului nu poate muta CRM-ul în altă parte
           <iframe key={session.attempt} src={link.url} title={name} referrerPolicy="no-referrer" allow="local-network-access; local-network; loopback-network; fullscreen" sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads" className="size-full border-0 bg-white" />

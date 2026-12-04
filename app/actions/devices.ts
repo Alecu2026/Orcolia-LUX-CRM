@@ -11,6 +11,8 @@ import { decryptSecret, encryptSecret } from "@/lib/secret-box";
 import { DEVICE_FIELDS, DEVICE_MAX_EXTRA, DEVICE_MAX_ROWS, DEVICE_MAX_TEXT, deviceLinks, packExtra, safeDeviceUrl, unpackExtra, type DeviceInput, type DevicePatch, type DeviceRow, type DeviceSecretKey, type MappedDevices } from "@/lib/devices";
 import { allocateDeviceSeqs, DEVICE_LIST_MAX, deviceProjectOptions, deviceScope, deviceUserOptions, listDevices, newObjectId, toDeviceRow, type DeviceUserOpt } from "@/lib/services/devices";
 import { parseDeviceFile } from "@/lib/services/device-file";
+import { openDeviceProxy } from "@/lib/services/device-proxy";
+import { getSessionToken, hashToken } from "@/lib/session";
 
 const OID = /^[0-9a-f]{24}$/i;
 const COLOR = /^#[0-9a-f]{6}$/i;
@@ -358,6 +360,22 @@ export async function deviceConnectAction(id: string, address?: string): Promise
   if (!login && !password) return { error: "Device-ul nu are utilizator și parolă pentru pagină." };
   await logAudit(actor(user), { action: "device.connect", module: "Devices", objectId: id, objectName: d.name, newValue: link.url.slice(0, 300) });
   return { url: link.url, user: login, password };
+}
+
+/**
+ * Adresa din CRM prin care serverul aduce pagina device-ului (lib/services/device-proxy.ts).
+ * `unreachable` = serverul CRM nu ajunge la device (de ex. nu e în rețeaua / VPN-ul lui): rămâne calea directă din browser.
+ */
+export async function deviceProxyAction(id: string, address?: string): Promise<{ url?: string; unreachable?: string }> {
+  const user = await requireUser();
+  if (!can(user, "devices.view") || !can(user, "devices.open") || DEMO || !OID.test(id ?? "")) return {};
+  const d = await prisma.device.findFirst({ where: { AND: [{ id }, deviceScope(user)] } });
+  if (!d) return {};
+  const links = deviceLinks(d);
+  const link = links.find((l) => l.raw === address) ?? links[0];
+  const token = await getSessionToken();
+  if (!link || !token) return {};
+  return openDeviceProxy({ userId: user.id, deviceId: id, sessionHash: hashToken(token), url: link.url });
 }
 
 const openRights = (user: CurrentUser) => ({ canOpen: can(user, "devices.open"), canConnect: can(user, "devices.open") && can(user, "devices.connect") });
