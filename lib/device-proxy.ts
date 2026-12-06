@@ -160,6 +160,8 @@ try{Object.defineProperty(document,"cookie",{configurable:true,get:function(){re
  var parts=String(s).split(";"),kv=parts.shift(),i=kv.indexOf("=");if(i<1)return;var n=kv.slice(0,i).trim(),v=kv.slice(i+1).trim();
  var dead=parts.some(function(a){var m=/^\s*(max-age|expires)\s*=\s*(.*)$/i.exec(a);if(!m)return false;return m[1].toLowerCase()==="max-age"?Number(m[2])<=0:Date.parse(m[2])<Date.now()});
  if(dead)delete jar[n];else jar[n]=v;api({k:"cookie",n:n,v:dead?null:v})}})}catch(e){}
+addEventListener("message",function(e){var d=e.data;if(!d||typeof d.crmEscape!=="string"||d.crmEscape.charAt(0)!=="/"||d.crmEscape.charAt(1)==="/")return;
+ var f=[].filter.call(document.querySelectorAll("iframe,frame"),function(x){return x.contentWindow===e.source})[0];if(f)f.src=location.origin+P+d.crmEscape});
 window.__dpx=fix;window.__dpp=function(p){var s=String(p);return s.charAt(0)==="/"&&s.indexOf(P+"/")!==0?P+s:s};
 if(window.top===window)document.addEventListener("DOMContentLoaded",function(){
  var b=document.createElement("button");b.type="button";b.id="__dp-back";b.textContent="\u2190 CRM";

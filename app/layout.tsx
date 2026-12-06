@@ -5,6 +5,7 @@ import { env } from "@/lib/env";
 import { getT } from "@/lib/i18n/server-t";
 import { getLocaleFromCookie } from "@/lib/i18n/locale-cookie";
 import { ThemeScript } from "@/app/components/ThemeScript";
+import { FrameEscape } from "@/app/components/FrameEscape";
 import "./globals.css";
 import { BRAND } from "@/lib/brand";
 
@@ -70,6 +71,7 @@ export default async function RootLayout({
       </head>
       <body className="min-h-full antialiased">
         {children}
+        <FrameEscape />
       </body>
     </html>
   );

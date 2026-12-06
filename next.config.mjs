@@ -50,7 +50,8 @@ const nextConfig = {
   // Portalul client: „tickets” → „cereri”. Linkurile vechi (din emailuri deja trimise) merg în continuare.
   async redirects() {
     return [
-      { source: "/:path((?!api/dp/).+)/", destination: "/:path", permanent: true },
+      // fără bara de la sfârșit, ca înainte; nu și pentru cererile venite din cadrele izolate ale device-urilor (cross-site): adresa lor se păstrează întreagă, ca să ajungă corect la device
+      { source: "/:path((?!api/dp/).+)/", missing: [{ type: "header", key: "sec-fetch-site", value: "cross-site" }], destination: "/:path", permanent: true },
       { source: "/portal/tickets", destination: "/portal/cereri", permanent: true },
       { source: "/portal/tickets/:id", destination: "/portal/cereri/:id", permanent: true },
     ];

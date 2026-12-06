@@ -64,6 +64,8 @@ export default function DeviceViewer({ deviceId, name, links, address, hasLogin 
   const root = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const started = useRef(-1);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const escapes = useRef<number[]>([]);
 
   // la fiecare (re)încărcare: datele de conectare, apoi extensia pregătește cadrul, și abia apoi se cere pagina
   useEffect(() => {
@@ -86,6 +88,21 @@ export default function DeviceViewer({ deviceId, name, links, address, hasLogin 
   }, [attempt, deviceId, hasLogin, link.raw, link.url, t, toast]);
 
   useEffect(() => () => void askExtension({ type: "frameEnd" }), []);
+
+  // pagina device-ului a ajuns, din cod, la o adresă a CRM-ului (FrameEscape): o încărcăm prin proxy; cel mult 3 ori în 10 s, ca să nu se învârtă la nesfârșit
+  useEffect(() => {
+    const onMessage = (e: MessageEvent) => {
+      const el = frame.current;
+      const path = (e.data as { crmEscape?: unknown } | null)?.crmEscape;
+      const root = /^\/api\/dp\/[\w-]{32}/.exec(el?.getAttribute("src") ?? "")?.[0];
+      if (!el || e.source !== el.contentWindow || typeof path !== "string" || !root || !path.startsWith("/") || path.startsWith("//")) return;
+      const now = Date.now();
+      escapes.current = [...escapes.current.filter((x) => now - x < 10_000), now];
+      if (escapes.current.length <= 3) el.src = root + path;
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
 
   // extensia anunță că pagina din cadru vrea cookie-uri (pe care browserul nu le păstrează într-un cadru de pe alt site)
   useEffect(() => {
@@ -204,7 +221,7 @@ export default function DeviceViewer({ deviceId, name, links, address, hasLogin 
           <p className="p-4 text-sm text-ink-soft">{t("Adresa device-ului este chiar a CRM-ului: verifică URL-ul din fișa device-ului.")}</p>
         ) : session.proxy ? (
           // izolat de CRM: fără „allow-same-origin”, codul de pe device nu ajunge la datele sau sesiunea CRM-ului
-          <iframe key={session.attempt} src={session.proxy} title={name} allow="fullscreen" sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads" className="size-full border-0 bg-white" />
+          <iframe ref={frame} key={session.attempt} src={session.proxy} title={name} allow="fullscreen" sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads" className="size-full border-0 bg-white" />
         ) : session.insecure && !session.local ? (
           <p className="p-4 text-sm text-ink-soft">{t("Serverul CRM nu ajunge la device ({motiv}). Verifică adresa și că device-ul e pornit și accesibil de pe server.", { motiv: session.unreachable ?? "—" })}</p>
         ) : (
