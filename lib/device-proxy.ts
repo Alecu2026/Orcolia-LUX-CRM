@@ -24,9 +24,71 @@ export function rewriteCss(css: string, host: string, prefix: string): string {
   return css.replace(/(url\(\s*|@import\s+)(["']?)((?:https?:)?\/[^"')\s;]*)/gi, (_, head: string, quote: string, url: string) => head + quote + rewriteUrl(url, host, prefix));
 }
 
-/** Doar navigările scrise direct în cod („location.href = '/pagina'”): restul cererilor le prinde scriptul din pagină. */
-export function rewriteJs(js: string, prefix: string): string {
-  return js.replace(/(\blocation(?:\.href|\.pathname)?\s*=\s*|\blocation\.(?:replace|assign)\(\s*)(["'`])\/(?!\/|api\/dp\/)/g, (_, head: string, quote: string) => `${head}${quote}${prefix}/`);
+/** Caracterul de după un șir de text care începe la `i` (ghilimele, apostrof sau șablon cu `${…}`). */
+function skipString(js: string, i: number): number {
+  const q = js[i];
+  for (let k = i + 1; k < js.length; k++) {
+    const c = js[k];
+    if (c === "\\") k++;
+    else if (c === q) return k + 1;
+    else if (q === "`" && c === "$" && js[k + 1] === "{") {
+      let depth = 1;
+      for (k += 2; k < js.length && depth; k++) {
+        if (js[k] === "{") depth++;
+        else if (js[k] === "}") depth--;
+        else if (js[k] === '"' || js[k] === "'" || js[k] === "`") k = skipString(js, k) - 1;
+      }
+      k--;
+    }
+  }
+  return js.length;
+}
+
+/** Sfârșitul expresiei care începe la `from` (până la „;”, „,”, o paranteză de închidere a celei din jur sau sfârșitul rândului). -1 dacă nu se poate stabili. */
+function expressionEnd(js: string, from: number): number {
+  let depth = 0;
+  for (let i = from; i < js.length && i - from < 3000; i++) {
+    const c = js[i];
+    if (c === '"' || c === "'" || c === "`") {
+      i = skipString(js, i) - 1;
+    } else if (c === "(" || c === "[" || c === "{") {
+      depth++;
+    } else if (c === ")" || c === "]" || c === "}") {
+      if (depth === 0) return i;
+      depth--;
+    } else if (depth === 0 && (c === ";" || c === ",")) {
+      return i;
+    } else if (depth === 0 && c === "\n") {
+      const before = js.slice(from, i).trimEnd().slice(-1);
+      const after = js.slice(i).trimStart()[0] ?? "";
+      if (before && !"+-*/%&|^?:,(=<>!.".includes(before) && !".+?:,|&".includes(after)) return i;
+    }
+  }
+  return from + 3000 >= js.length ? js.length : -1;
+}
+
+const NAVIGATE = /(?<![\w$.])(?:(?:window|self|document)\.)?location(?:\.href|\.pathname)?\s*=(?![=>])|(?<![\w$.])(?:(?:window|self|document)\.)?location\.(?:replace|assign)\(/g;
+
+/**
+ * Navigările scrise în codul device-ului („location.href = …”, „location.assign(…)”): adresa trece prin `__dpx` din scriptul pus în pagină, care o duce prin proxy.
+ * Altfel o adresă calculată („location.href = baza + '/login'”) ar duce din cadru direct la CRM, adică la login-ul lui.
+ */
+export function rewriteJs(js: string): string {
+  let out = "";
+  let last = 0;
+  NAVIGATE.lastIndex = 0;
+  for (let m = NAVIGATE.exec(js); m; m = NAVIGATE.exec(js)) {
+    let start = m.index + m[0].length;
+    while (/\s/.test(js[start] ?? "")) start++;
+    const end = expressionEnd(js, start);
+    if (end <= start) continue;
+    let stop = end;
+    while (/\s/.test(js[stop - 1])) stop--;
+    out += `${js.slice(last, start)}(self.${/pathname/.test(m[0]) ? "__dpp" : "__dpx"}||String)(${js.slice(start, stop)})`;
+    last = stop;
+    NAVIGATE.lastIndex = stop;
+  }
+  return out + js.slice(last);
 }
 
 export function rewriteHtml(html: string, host: string, prefix: string, script: string): string {
@@ -37,10 +99,11 @@ export function rewriteHtml(html: string, host: string, prefix: string, script: 
       const quote = d !== undefined ? '"' : s !== undefined ? "'" : "";
       return head + quote + rewriteUrl(d ?? s ?? bare ?? "", host, prefix) + quote;
     });
+    t = t.replace(/(\son[a-z]+\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi, (_, head: string, d?: string, s?: string) => (d !== undefined ? `${head}"${rewriteJs(d)}"` : `${head}'${rewriteJs(s ?? "")}'`));
     if (/^<meta\b/i.test(t) && /refresh/i.test(t)) t = t.replace(/(url\s*=\s*['"]?)(\/[^'">]*)/i, (_, head: string, url: string) => head + rewriteUrl(url, host, prefix));
     return t;
   });
-  out = rewriteJs(rewriteCss(out, host, prefix), prefix);
+  out = rewriteCss(out, host, prefix).replace(/(<script\b[^>]*>)([\s\S]*?)(<\/script>)/gi, (_, open: string, code: string, close: string) => open + rewriteJs(code) + close);
   const tag = `<script>${script}</script>`;
   const at = /<head\b[^>]*>/i.exec(out) ?? /<html\b[^>]*>/i.exec(out) ?? /<!doctype[^>]*>/i.exec(out);
   return at ? out.slice(0, at.index + at[0].length) + tag + out.slice(at.index + at[0].length) : tag + out;
@@ -97,6 +160,7 @@ try{Object.defineProperty(document,"cookie",{configurable:true,get:function(){re
  var parts=String(s).split(";"),kv=parts.shift(),i=kv.indexOf("=");if(i<1)return;var n=kv.slice(0,i).trim(),v=kv.slice(i+1).trim();
  var dead=parts.some(function(a){var m=/^\s*(max-age|expires)\s*=\s*(.*)$/i.exec(a);if(!m)return false;return m[1].toLowerCase()==="max-age"?Number(m[2])<=0:Date.parse(m[2])<Date.now()});
  if(dead)delete jar[n];else jar[n]=v;api({k:"cookie",n:n,v:dead?null:v})}})}catch(e){}
+window.__dpx=fix;window.__dpp=function(p){var s=String(p);return s.charAt(0)==="/"&&s.indexOf(P+"/")!==0?P+s:s};
 if(window.top===window)document.addEventListener("DOMContentLoaded",function(){
  var b=document.createElement("button");b.type="button";b.id="__dp-back";b.textContent="\u2190 CRM";
  b.style.cssText="position:fixed;left:8px;bottom:8px;z-index:2147483647;padding:8px 14px;border:0;border-radius:8px;background:#2563eb;color:#fff;font:600 13px system-ui;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.35)";

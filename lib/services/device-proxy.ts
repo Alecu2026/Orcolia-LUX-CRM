@@ -333,7 +333,7 @@ export async function proxyDeviceRequest(req: Request, token: string): Promise<R
   const host = target.host;
   let result: string;
   if (kind === "css") result = rewriteCss(text, host, prefix);
-  else if (kind === "js") result = rewriteJs(text, prefix);
+  else if (kind === "js") result = rewriteJs(text);
   else {
     const visible = Object.fromEntries(Object.values(cookies).filter((c) => !c.h).map((c) => [c.n, c.v]));
     const script = shimScript({ prefix, host, cookies: visible, local: parseStore(s.local), session: parseStore(s.session), login: s.done ? null : who.login, back: `/devices/web/${s.deviceId}` });
