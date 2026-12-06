@@ -4074,6 +4074,7 @@ export const RU: Record<string, string> = {
   "Serverul CRM nu ajunge la device ({motiv}). Verifică adresa și că device-ul e pornit și accesibil de pe server.": "Сервер CRM не может подключиться к устройству ({motiv}). Проверьте адрес и что устройство включено и доступно с сервера.",
   "Pagină întreagă": "Вся страница",
   "Pentru paginile care nu merg în cadru. Înapoi în CRM: butonul „← CRM” din colțul de jos.": "Для страниц, которые не работают в рамке. Вернуться в CRM: кнопка «← CRM» в нижнем углу.",
+  "Ce a eșuat în pagina device-ului": "Что не удалось на странице устройства",
   "Serverul CRM nu ajunge la device ({motiv}). Pagina se cere direct din browser și apare doar dacă acest calculator e în rețeaua device-ului.": "Сервер CRM не может подключиться к устройству ({motiv}). Страница запрашивается напрямую из браузера и появится, только если этот компьютер находится в сети устройства.",
   "Device-ul acesta folosește cookie-uri: în interiorul CRM-ului s-ar putea să nu rămâi logat.": "Это устройство использует cookie: внутри CRM вход может не сохраниться.",
   "Adresa device-ului este chiar a CRM-ului: verifică URL-ul din fișa device-ului.": "Адрес устройства совпадает с адресом CRM: проверьте URL в карточке устройства.",

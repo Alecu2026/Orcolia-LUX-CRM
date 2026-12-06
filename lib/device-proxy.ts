@@ -137,8 +137,16 @@ function fix(u){
  if((a.host===location.host&&a.pathname.indexOf("/api/dp/")!==0)||a.host===c.host)return location.origin+P+a.pathname+a.search+a.hash;
  return u}
 function api(body){try{var x=new XMLHttpRequest();XO.call(x,"POST",P+"/__dp",false);XH.call(x,"Content-Type","text/plain");XS.call(x,JSON.stringify(body))}catch(e){}}
-XP.open=function(m,u){var a=[].slice.call(arguments);a[1]=fix(u);return XO.apply(this,a)};
-if(window.fetch){var F=window.fetch;window.fetch=function(i,o){if(typeof i==="string"||i instanceof URL)i=fix(i);else if(i&&i.url){var n=fix(i.url);if(n!==i.url)i=new Request(n,i)}return F.call(this,i,o)}}
+var LOG=[];
+function note(t){t=String(t).slice(0,300);if(LOG.indexOf(t)>=0||LOG.length>=40)return;LOG.push(t);if(window.parent!==window)try{parent.postMessage({dpLog:LOG.slice()},"*")}catch(e){}}
+function short(u){try{var a=new URL(u,document.baseURI);return a.pathname.replace(/^\/api\/dp\/[\w-]{32}/,"")+a.search}catch(e){return String(u)}}
+XP.open=function(m,u){var a=[].slice.call(arguments),x=this;a[1]=fix(u);x.addEventListener("loadend",function(){if(x.status===0||x.status>=400)note("XHR "+m+" "+short(u)+": "+(x.status||"esuat"))});return XO.apply(this,a)};
+if(window.fetch){var F=window.fetch;window.fetch=function(i,o){if(typeof i==="string"||i instanceof URL)i=fix(i);else if(i&&i.url){var n=fix(i.url);if(n!==i.url)i=new Request(n,i)}var q=typeof i==="string"?i:(i&&i.url)||String(i);return F.call(this,i,o).then(function(x){if(x.status>=400)note("fetch "+short(q)+": "+x.status);return x},function(e){note("fetch "+short(q)+" esuat: "+(e&&e.message));throw e})}}
+if(window.WebSocket)window.WebSocket=new Proxy(window.WebSocket,{construct:function(t,a){note("WebSocket (nu trece prin CRM): "+a[0]);return new t(a[0],a[1])}});
+if(window.Worker)window.Worker=new Proxy(window.Worker,{construct:function(t,a){note("Worker: "+short(a[0]));return new t(a[0],a[1])}});
+addEventListener("error",function(e){var t=e.target;if(t&&t!==window&&(t.src||t.href))note("Resursa nu s-a incarcat: "+short(t.src||t.href));else note("Eroare JavaScript: "+e.message+" ("+short(e.filename||"")+":"+e.lineno+")")},true);
+addEventListener("unhandledrejection",function(e){note("Promisiune respinsa: "+(e.reason&&e.reason.message||e.reason))});
+addEventListener("securitypolicyviolation",function(e){note("Blocat de CSP: "+e.violatedDirective+" "+short(e.blockedURI))});
 var W=window.open;window.open=function(u){var a=[].slice.call(arguments);if(a.length)a[0]=fix(u);return W.apply(this,a)};
 [["HTMLImageElement","src"],["HTMLScriptElement","src"],["HTMLIFrameElement","src"],["HTMLSourceElement","src"],["HTMLLinkElement","href"],["HTMLAnchorElement","href"],["HTMLFormElement","action"]].forEach(function(p){
  var K=window[p[0]],d=K&&Object.getOwnPropertyDescriptor(K.prototype,p[1]);
@@ -160,7 +168,8 @@ try{Object.defineProperty(document,"cookie",{configurable:true,get:function(){re
  var parts=String(s).split(";"),kv=parts.shift(),i=kv.indexOf("=");if(i<1)return;var n=kv.slice(0,i).trim(),v=kv.slice(i+1).trim();
  var dead=parts.some(function(a){var m=/^\s*(max-age|expires)\s*=\s*(.*)$/i.exec(a);if(!m)return false;return m[1].toLowerCase()==="max-age"?Number(m[2])<=0:Date.parse(m[2])<Date.now()});
  if(dead)delete jar[n];else jar[n]=v;api({k:"cookie",n:n,v:dead?null:v})}})}catch(e){}
-addEventListener("message",function(e){var d=e.data;if(!d||typeof d.crmEscape!=="string"||d.crmEscape.charAt(0)!=="/"||d.crmEscape.charAt(1)==="/")return;
+addEventListener("message",function(e){var d=e.data;if(d&&d.dpLog&&d.dpLog.forEach){d.dpLog.forEach(function(x){note("[cadru] "+x)});return}
+if(!d||typeof d.crmEscape!=="string"||d.crmEscape.charAt(0)!=="/"||d.crmEscape.charAt(1)==="/")return;
  var f=[].filter.call(document.querySelectorAll("iframe,frame"),function(x){return x.contentWindow===e.source})[0];if(f)f.src=location.origin+P+d.crmEscape});
 window.__dpx=fix;window.__dpp=function(p){var s=String(p);return s.charAt(0)==="/"&&s.indexOf(P+"/")!==0?P+s:s};
 if(window.top===window)document.addEventListener("DOMContentLoaded",function(){

@@ -66,6 +66,8 @@ export default function DeviceViewer({ deviceId, name, links, address, hasLogin 
   const started = useRef(-1);
   const frame = useRef<HTMLIFrameElement>(null);
   const escapes = useRef<number[]>([]);
+  /** Ce a eșuat în pagina device-ului (raportat de scriptul din pagină): cereri respinse, erori de cod, WebSocket. */
+  const [diag, setDiag] = useState<string[]>([]);
 
   // la fiecare (re)încărcare: datele de conectare, apoi extensia pregătește cadrul, și abia apoi se cere pagina
   useEffect(() => {
@@ -93,6 +95,11 @@ export default function DeviceViewer({ deviceId, name, links, address, hasLogin 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       const el = frame.current;
+      const log = (e.data as { dpLog?: unknown } | null)?.dpLog;
+      if (el && e.source === el.contentWindow && Array.isArray(log)) {
+        setDiag(log.filter((x): x is string => typeof x === "string").slice(0, 40));
+        return;
+      }
       const path = (e.data as { crmEscape?: unknown } | null)?.crmEscape;
       const root = /^\/api\/dp\/[\w-]{32}/.exec(el?.getAttribute("src") ?? "")?.[0];
       if (!el || e.source !== el.contentWindow || typeof path !== "string" || !root || !path.startsWith("/") || path.startsWith("//")) return;
@@ -141,6 +148,7 @@ export default function DeviceViewer({ deviceId, name, links, address, hasLogin 
 
   function reload() {
     setSession(null);
+    setDiag([]);
     setCookies(false);
     setAttempt((a) => a + 1);
   }
@@ -229,6 +237,17 @@ export default function DeviceViewer({ deviceId, name, links, address, hasLogin 
           <iframe key={session.attempt} src={link.url} title={name} referrerPolicy="no-referrer" allow="local-network-access; local-network; loopback-network; fullscreen" sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads" className="size-full border-0 bg-white" />
         )}
       </div>
+
+      {diag.length > 0 && (
+        <details open className="text-xs text-ink-soft">
+          <summary className="cursor-pointer font-semibold text-st-progress">{t("Ce a eșuat în pagina device-ului")} ({diag.length})</summary>
+          <ul className="mt-1.5 max-h-32 list-disc space-y-0.5 overflow-auto pl-4 font-mono">
+            {diag.map((d) => (
+              <li key={d} className="break-all">{d}</li>
+            ))}
+          </ul>
+        </details>
+      )}
 
       <details className="text-xs text-ink-soft">
         <summary className="cursor-pointer font-semibold text-brand">{t("Pagina nu apare sau nu te loghează?")}</summary>

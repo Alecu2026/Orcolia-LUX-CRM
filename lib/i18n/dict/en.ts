@@ -4074,6 +4074,7 @@ export const EN: Record<string, string> = {
   "Serverul CRM nu ajunge la device ({motiv}). Verifică adresa și că device-ul e pornit și accesibil de pe server.": "The CRM server cannot reach the device ({motiv}). Check the address and that the device is on and reachable from the server.",
   "Pagină întreagă": "Full page",
   "Pentru paginile care nu merg în cadru. Înapoi în CRM: butonul „← CRM” din colțul de jos.": "For pages that do not work inside the frame. To return to the CRM use the “← CRM” button in the bottom corner.",
+  "Ce a eșuat în pagina device-ului": "What failed in the device page",
   "Serverul CRM nu ajunge la device ({motiv}). Pagina se cere direct din browser și apare doar dacă acest calculator e în rețeaua device-ului.": "The CRM server cannot reach the device ({motiv}). The page is requested directly by the browser and shows only if this computer is on the device network.",
   "Device-ul acesta folosește cookie-uri: în interiorul CRM-ului s-ar putea să nu rămâi logat.": "This device uses cookies: inside the CRM you may not stay signed in.",
   "Adresa device-ului este chiar a CRM-ului: verifică URL-ul din fișa device-ului.": "The device address is the CRM itself: check the URL in the device record.",
