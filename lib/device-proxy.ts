@@ -138,12 +138,24 @@ function fix(u){
  return u}
 function api(body){try{var x=new XMLHttpRequest();XO.call(x,"POST",P+"/__dp",false);XH.call(x,"Content-Type","text/plain");XS.call(x,JSON.stringify(body))}catch(e){}}
 var LOG=[];
-function note(t){t=String(t).slice(0,300);if(LOG.indexOf(t)>=0||LOG.length>=40)return;LOG.push(t);if(window.parent!==window)try{parent.postMessage({dpLog:LOG.slice()},"*")}catch(e){}}
+function note(t){t=String(t).slice(0,300);if(LOG.indexOf(t)>=0||LOG.length>=60)return;LOG.push(t);if(window.parent!==window)try{parent.postMessage({dpLog:LOG.slice()},"*")}catch(e){}}
 function short(u){try{var a=new URL(u,document.baseURI);return a.pathname.replace(/^\/api\/dp\/[\w-]{32}/,"")+a.search}catch(e){return String(u)}}
-XP.open=function(m,u){var a=[].slice.call(arguments),x=this;a[1]=fix(u);x.addEventListener("loadend",function(){if(x.status===0||x.status>=400)note("XHR "+m+" "+short(u)+": "+(x.status||"esuat"))});return XO.apply(this,a)};
-if(window.fetch){var F=window.fetch;window.fetch=function(i,o){if(typeof i==="string"||i instanceof URL)i=fix(i);else if(i&&i.url){var n=fix(i.url);if(n!==i.url)i=new Request(n,i)}var q=typeof i==="string"?i:(i&&i.url)||String(i);return F.call(this,i,o).then(function(x){if(x.status>=400)note("fetch "+short(q)+": "+x.status);return x},function(e){note("fetch "+short(q)+" esuat: "+(e&&e.message));throw e})}}
+var pulls=0,pt=0;
+function pull(){if(pt||pulls>=6)return;pt=setTimeout(function(){pt=0;pulls++;try{(F||fetch).call(window,P+"/__dp").then(function(r){return r.json()}).then(function(j){(j.log||[]).forEach(function(l){note("server: "+l)})}).catch(function(){})}catch(e){}},1500)}
+XP.open=function(m,u){var a=[].slice.call(arguments),x=this,t0=Date.now(),ab=0,to=0;a[1]=fix(u);x.addEventListener("abort",function(){ab=1});x.addEventListener("timeout",function(){to=1});x.addEventListener("loadend",function(){if(x.status===0||x.status>=400){note("XHR "+m+" "+short(u)+": "+(x.status||(ab?"anulat de pagina":to?"timp depasit":"esuat"))+" ("+(Date.now()-t0)+" ms)");pull()}});return XO.apply(this,a)};
+if(window.fetch){var F=window.fetch;window.fetch=function(i,o){if(typeof i==="string"||i instanceof URL)i=fix(i);else if(i&&i.url){var n=fix(i.url);if(n!==i.url)i=new Request(n,i)}var q=typeof i==="string"?i:(i&&i.url)||String(i);return F.call(this,i,o).then(function(x){if(x.status>=400){note("fetch "+short(q)+": "+x.status);pull()}return x},function(e){note("fetch "+short(q)+" esuat: "+(e&&e.message));pull();throw e})}}
 if(window.WebSocket)window.WebSocket=new Proxy(window.WebSocket,{construct:function(t,a){note("WebSocket (nu trece prin CRM): "+a[0]);return new t(a[0],a[1])}});
-if(window.Worker)window.Worker=new Proxy(window.Worker,{construct:function(t,a){note("Worker: "+short(a[0]));return new t(a[0],a[1])}});
+function blobWorker(T,u,o){
+ var url=fix(u),x=new XMLHttpRequest();XO.call(x,"GET",url,false);XS.call(x);
+ if(x.status!==200)throw new Error("Worker "+short(u)+": "+x.status);
+ var dir=url.split("?")[0].replace(/[^\/]*$/,"");
+ var pre="(function(){var O="+JSON.stringify(location.origin)+",P="+JSON.stringify(P)+",D="+JSON.stringify(dir)+";"
+ +'function fx(u){u=String(u);if(u.indexOf("data:")===0||u.indexOf("blob:")===0)return u;try{var a=new URL(u,D);if(a.origin===O&&a.pathname.indexOf(P+"/")!==0)return O+P+a.pathname+a.search+a.hash;return a.href}catch(e){return u}}'
+ +"var xo=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){var a=[].slice.call(arguments);a[1]=fx(u);return xo.apply(this,a)};"
+ +'if(self.fetch){var f=self.fetch;self.fetch=function(i,o){return f.call(self,typeof i==="string"?fx(i):i,o)}}'
+ +"var is=self.importScripts;if(is)self.importScripts=function(){return is.apply(self,[].map.call(arguments,fx))}})();\n";
+ return new T(URL.createObjectURL(new Blob([pre,x.responseText],{type:"text/javascript"})),o)}
+if(window.Worker)window.Worker=new Proxy(window.Worker,{construct:function(T,a){note("Worker: "+short(a[0]));if(a[1]&&a[1].type==="module")return new T(fix(a[0]),a[1]);try{return blobWorker(T,a[0],a[1])}catch(e){note("Worker nepornit: "+(e&&e.message));return new T(fix(a[0]),a[1])}}});
 addEventListener("error",function(e){var t=e.target;if(t&&t!==window&&(t.src||t.href))note("Resursa nu s-a incarcat: "+short(t.src||t.href));else note("Eroare JavaScript: "+e.message+" ("+short(e.filename||"")+":"+e.lineno+")")},true);
 addEventListener("unhandledrejection",function(e){note("Promisiune respinsa: "+(e.reason&&e.reason.message||e.reason))});
 addEventListener("securitypolicyviolation",function(e){note("Blocat de CSP: "+e.violatedDirective+" "+short(e.blockedURI))});

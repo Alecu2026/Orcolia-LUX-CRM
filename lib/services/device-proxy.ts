@@ -33,7 +33,7 @@ const MAX_REWRITE = 6 * 1024 * 1024;
 const SANDBOX = "sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads";
 
 type Cookie = { n: string; v: string; h: boolean };
-type Session = { _id: string; userId: string; deviceId: string; sessionHash: string; link: string; base: string; cookies?: Record<string, Cookie>; local?: string; session?: string; done?: boolean; exp: Date };
+type Session = { _id: string; userId: string; deviceId: string; sessionHash: string; link: string; base: string; cookies?: Record<string, Cookie>; log?: string[]; local?: string; session?: string; done?: boolean; exp: Date };
 
 const sessions = async () => col<Document>(COLLECTION);
 const cookieKey = (name: string) => Buffer.from(name).toString("base64url");
@@ -220,7 +220,26 @@ async function readAll(stream: IncomingMessage, first: Buffer[]): Promise<Buffer
   return Buffer.concat(first);
 }
 
+/** Ce a mers prost într-o cerere a paginii (ultimele 30 pe sesiune): scriptul din pagină îl cere prin „/__dp” și CRM-ul îl arată sub cadru. */
+function logIssue(token: string, line: string): void {
+  void sessions()
+    .then((c) => c.updateOne({ _id: token as never }, { $push: { log: { $each: [line.slice(0, 250)], $slice: -30 } } } as Document))
+    .catch(() => {});
+}
+
+/** Orice eroare neprevăzută iese ca răspuns cu antetele CORS (altfel pagina vede doar „cerere eșuată”, fără cod). */
 export async function proxyDeviceRequest(req: Request, token: string): Promise<Response> {
+  try {
+    return await handleDeviceRequest(req, token);
+  } catch (e) {
+    console.error("[device-proxy]", e);
+    const text = e instanceof Error ? e.message : String(e);
+    if (/^[\w-]{32}$/.test(token)) logIssue(token, `${req.method} ${new URL(req.url).pathname.slice(PROXY_ROOT.length + 32)} → eroare în CRM: ${text}`);
+    return message(500, `Eroare în serverul CRM: ${text}`);
+  }
+}
+
+async function handleDeviceRequest(req: Request, token: string): Promise<Response> {
   if (req.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: { ...cors, "Access-Control-Allow-Methods": "GET, HEAD, POST, PUT, PATCH, DELETE", "Access-Control-Allow-Headers": req.headers.get("access-control-request-headers") ?? "*", "Access-Control-Max-Age": "600" } });
   }
@@ -247,6 +266,7 @@ export async function proxyDeviceRequest(req: Request, token: string): Promise<R
     body = Buffer.from(await req.arrayBuffer());
   }
   if (path === "/__dp") {
+    if (req.method === "GET") return new Response(JSON.stringify({ log: s.log ?? [] }), { headers: { ...base, "Content-Type": "application/json", "Cache-Control": "no-store" } });
     if (req.method === "POST" && body) await save(token, body.toString("utf8")).catch(() => {});
     return new Response(null, { status: 204, headers: base });
   }
@@ -267,6 +287,7 @@ export async function proxyDeviceRequest(req: Request, token: string): Promise<R
   if (body) headers["content-length"] = body.length;
 
   let res: IncomingMessage;
+  const started = Date.now();
   try {
     res = await ask(target, req.method, headers, body);
     const challenge = res.headers["www-authenticate"];
@@ -278,9 +299,15 @@ export async function proxyDeviceRequest(req: Request, token: string): Promise<R
       }
     }
   } catch (e) {
+    logIssue(token, `${req.method} ${path}: ${e instanceof Error ? e.message : e} (${Date.now() - started} ms)`);
     return message(502, `Serverul CRM nu poate ajunge la device: ${e instanceof Error ? e.message : e}`);
   }
   req.signal.addEventListener("abort", () => res.destroy());
+  res.on("close", () => {
+    if (!res.complete && !req.signal.aborted) logIssue(token, `${req.method} ${path}: răspuns întrerupt de device`);
+  });
+  if ((res.statusCode ?? 0) >= 400) logIssue(token, `${req.method} ${path}: ${res.statusCode} de la device`);
+  else if (Date.now() - started > 4000) logIssue(token, `${req.method} ${path}: lent, ${Date.now() - started} ms până la răspuns`);
 
   const setCookie = res.headers["set-cookie"];
   if (setCookie) await keepCookies(token, cookies, setCookie);

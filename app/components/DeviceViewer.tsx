@@ -97,7 +97,7 @@ export default function DeviceViewer({ deviceId, name, links, address, hasLogin 
       const el = frame.current;
       const log = (e.data as { dpLog?: unknown } | null)?.dpLog;
       if (el && e.source === el.contentWindow && Array.isArray(log)) {
-        setDiag(log.filter((x): x is string => typeof x === "string").slice(0, 40));
+        setDiag(log.filter((x): x is string => typeof x === "string").slice(0, 60));
         return;
       }
       const path = (e.data as { crmEscape?: unknown } | null)?.crmEscape;
