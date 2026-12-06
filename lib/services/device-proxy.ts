@@ -227,6 +227,8 @@ function logIssue(token: string, line: string): void {
     .catch(() => {});
 }
 
+const preflights = new Set<string>();
+
 /** Orice eroare neprevăzută iese ca răspuns cu antetele CORS (altfel pagina vede doar „cerere eșuată”, fără cod). */
 export async function proxyDeviceRequest(req: Request, token: string): Promise<Response> {
   try {
@@ -241,6 +243,14 @@ export async function proxyDeviceRequest(req: Request, token: string): Promise<R
 
 async function handleDeviceRequest(req: Request, token: string): Promise<Response> {
   if (req.method === "OPTIONS") {
+    // verificarea prealabilă a browserului (cereri cu antete proprii): apare în diagnostic, o dată pe adresă
+    const asked = req.headers.get("access-control-request-headers");
+    const key = `${token} ${new URL(req.url).pathname}`;
+    if (/^[\w-]{32}$/.test(token) && !preflights.has(key)) {
+      if (preflights.size > 2000) preflights.clear();
+      preflights.add(key);
+      logIssue(token, `OPTIONS ${new URL(req.url).pathname.slice(PROXY_ROOT.length + 32)}: verificare CORS, antete ${asked ?? "-"}, metoda ${req.headers.get("access-control-request-method") ?? "-"}`);
+    }
     return new Response(null, { status: 204, headers: { ...cors, "Access-Control-Allow-Methods": "GET, HEAD, POST, PUT, PATCH, DELETE", "Access-Control-Allow-Headers": req.headers.get("access-control-request-headers") ?? "*", "Access-Control-Max-Age": "600" } });
   }
   const expired = () => message(410, "Sesiunea paginii a expirat. Apasă „Reîncarcă” în CRM.");
@@ -307,6 +317,9 @@ async function handleDeviceRequest(req: Request, token: string): Promise<Respons
     if (!res.complete && !req.signal.aborted) logIssue(token, `${req.method} ${path}: răspuns întrerupt de device`);
   });
   if ((res.statusCode ?? 0) >= 400) logIssue(token, `${req.method} ${path}: ${res.statusCode} de la device`);
+  // cererile din cod (XHR / fetch): ce a răspuns device-ul, ca să se vadă în diagnostic de ce le respinge browserul
+  else if (req.headers.has("origin"))
+    logIssue(token, `${req.method} ${path}: ${res.statusCode} ${res.headers["content-type"] ?? "fără tip"}, ${res.headers["content-length"] ?? "?"} B${res.headers["content-encoding"] ? `, ${res.headers["content-encoding"]}` : ""}${res.headers["transfer-encoding"] ? `, ${res.headers["transfer-encoding"]}` : ""}`);
   else if (Date.now() - started > 4000) logIssue(token, `${req.method} ${path}: lent, ${Date.now() - started} ms până la răspuns`);
 
   const setCookie = res.headers["set-cookie"];
