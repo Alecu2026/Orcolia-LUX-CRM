@@ -106,13 +106,39 @@ function authorize(challenge: string, method: string, path: string, user: string
 
 /* ───────── cheia de acces ───────── */
 
-/** Verifică dacă serverul ajunge la device și creează cheia. Întoarce adresa de pus în cadru sau motivul pentru care nu se poate. */
-export async function openDeviceProxy(input: { userId: string; deviceId: string; sessionHash: string; url: string }): Promise<{ url: string } | { unreachable: string }> {
-  const target = new URL(input.url);
+const PROBE_MS = 8000;
+
+/** Eroarea conexiunii → motiv pe înțeles (codurile Node vin în engleză: „connect ECONNREFUSED 1.2.3.4:80”). */
+function reason(e: unknown, url: URL): string {
+  const port = url.port || (url.protocol === "https:" ? "443" : "80");
+  const code = (e as { code?: string } | null)?.code ?? "";
+  const text = e instanceof Error ? e.message : String(e);
+  if (text === "device-ul nu răspunde" || code === "ETIMEDOUT") return `nu răspunde pe portul ${port} în ${PROBE_MS / 1000} s: device oprit, port greșit sau blocat de firewall`;
+  if (code === "ECONNREFUSED") return `conexiune refuzată pe portul ${port}: nu e nicio pagină web pe acest port`;
+  if (code === "ENOTFOUND" || code === "EAI_AGAIN") return `numele „${url.hostname}” nu există (DNS)`;
+  if (code === "EHOSTUNREACH" || code === "ENETUNREACH") return "rețeaua device-ului nu e accesibilă de pe server";
+  if (code === "ECONNRESET") return `device-ul a închis conexiunea pe portul ${port}${url.protocol === "http:" ? " (poate pagina e pe https?)" : ""}`;
+  if (/ssl|tls|EPROTO/i.test(code + text)) return `eroare TLS pe portul ${port}${url.protocol === "https:" ? " (poate pagina e pe http?)" : ""}`;
+  return text;
+}
+
+/** Serverul ajunge la pagina device-ului? null = da (orice răspuns HTTP, și 401 / 404), altfel motivul. */
+export async function probeDevice(url: string): Promise<string | null> {
+  const target = new URL(url);
   try {
-    (await ask(target, "GET", { "accept-encoding": "identity" }, null, 8000)).destroy();
+    (await ask(target, "GET", { "accept-encoding": "identity" }, null, PROBE_MS)).destroy();
+    return null;
   } catch (e) {
-    return { unreachable: e instanceof Error ? e.message : String(e) };
+    return reason(e, target);
+  }
+}
+
+/** Verifică dacă serverul ajunge la device și creează cheia. Întoarce adresa de pus în cadru sau motivul pentru care nu se poate. */
+export async function openDeviceProxy(input: { userId: string; deviceId: string; sessionHash: string; url: string; probed?: boolean }): Promise<{ url: string } | { unreachable: string }> {
+  const target = new URL(input.url);
+  if (!input.probed) {
+    const failed = await probeDevice(input.url);
+    if (failed) return { unreachable: failed };
   }
   const token = randomBytes(24).toString("base64url");
   const coll = await sessions();

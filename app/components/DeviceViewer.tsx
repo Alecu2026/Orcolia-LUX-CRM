@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { deviceConnectAction, deviceProxyAction, logDeviceOpenAction, type DeviceLogin } from "@/app/actions/devices";
+import { deviceConnectAction, deviceProxyAction, logDeviceOpenAction, type DeviceLogin, type DeviceProxyResult } from "@/app/actions/devices";
 import { useToast } from "./toast";
 import { useT } from "@/lib/i18n/context";
 
@@ -45,6 +45,10 @@ type Session = {
   proxy: string | null;
   /** De ce nu poate serverul CRM să ajungă la device. */
   unreachable: string | null;
+  /** Adresa device-ului deschisă prin server (alta decât cea cerută, dacă aceea nu răspunde). */
+  address: string;
+  /** Adresele pe care serverul nu le-a putut atinge, cu motivul. */
+  tried: NonNullable<DeviceProxyResult["tried"]>;
 };
 
 /**
@@ -82,12 +86,13 @@ export default function DeviceViewer({ deviceId, name, links, address, hasLogin 
       const target = new URL(link.url);
       const self = target.origin === window.location.origin;
       const insecure = window.location.protocol === "https:" && target.protocol === "http:";
-      const via: { url?: string; unreachable?: string } = !self ? await deviceProxyAction(deviceId, link.raw).catch(() => ({})) : {};
+      // adresa aleasă de utilizator rămâne; altfel, dacă prima nu răspunde, serverul încearcă și celelalte adrese ale device-ului
+      const via: DeviceProxyResult = !self ? await deviceProxyAction(deviceId, link.raw, link.raw !== address).catch(() => ({ unreachable: "Eroare" })) : {};
       // prin serverul CRM extensia nu mai are ce face în cadru; rămâne pentru fereastra / fila separată
       const extension = ping && !self && (via.url ? true : await askExtension({ type: "frame", url: link.url, user: login.user, password: login.password }));
-      setSession({ attempt, login, extension, self, insecure, local: isLocalHost(target.hostname), proxy: via.url ?? null, unreachable: via.unreachable ?? null });
+      setSession({ attempt, login, extension, self, insecure, local: isLocalHost(target.hostname), proxy: via.url ?? null, unreachable: via.unreachable ?? null, address: via.address ?? link.raw, tried: via.tried ?? [] });
     })();
-  }, [attempt, deviceId, hasLogin, link.raw, link.url, t, toast]);
+  }, [attempt, address, deviceId, hasLogin, link.raw, link.url, t, toast]);
 
   useEffect(() => () => void askExtension({ type: "frameEnd" }), []);
 
@@ -189,7 +194,7 @@ export default function DeviceViewer({ deviceId, name, links, address, hasLogin 
         <button type="button" onClick={() => (window.history.length > 1 ? window.history.back() : window.location.assign("/devices"))} className={small}>← {t("Înapoi")}</button>
         <a href={`/devices?id=${deviceId}`} className="min-w-0 max-w-[40vw] truncate text-sm font-bold hover:underline">{name}</a>
         {links.length > 1 ? (
-          <select value={link.raw} onChange={(e) => window.location.replace(`/devices/web/${deviceId}?adr=${encodeURIComponent(e.target.value)}`)} aria-label={t("Alte adrese")} className="h-8 max-w-[60vw] rounded-lg border border-[var(--color-line)] bg-[var(--color-surface)] px-2 font-mono text-xs">
+          <select value={session?.address ?? link.raw} onChange={(e) => window.location.replace(`/devices/web/${deviceId}?adr=${encodeURIComponent(e.target.value)}`)} aria-label={t("Alte adrese")} className="h-8 max-w-[60vw] rounded-lg border border-[var(--color-line)] bg-[var(--color-surface)] px-2 font-mono text-xs">
             {links.map((l) => (
               <option key={l.url} value={l.raw}>{t(l.label)} · {l.raw}</option>
             ))}
@@ -212,6 +217,9 @@ export default function DeviceViewer({ deviceId, name, links, address, hasLogin 
         </span>
       </div>
 
+      {session?.proxy && session.address !== link.raw && (
+        <p className={warn}>⚠ {t("Adresa {adresa} nu răspunde ({motiv}); pagina s-a deschis prin {alta}.", { adresa: link.raw, motiv: session.tried[0]?.reason ?? "—", alta: session.address })}</p>
+      )}
       {session?.insecure && !session.proxy && session.local && network === "denied" && <p className={warn}>⚠ {t("Accesul la rețeaua locală e blocat pentru CRM. Apasă pe iconița din stânga adresei → Setări site → „Rețea locală” → Permite, apoi „Reîncarcă”.")}</p>}
       {session?.insecure && !session.proxy && session.local && network !== "denied" && network !== "granted" && <p className={warn}>{t("Dacă browserul întreabă de accesul la rețeaua locală, apasă „Permite”. Dacă pagina nu apare (iPhone, Safari, Firefox), folosește „Filă nouă”.")}</p>}
       {session && !session.proxy && session.unreachable && !(session.insecure && !session.local) && <p className={warn}>⚠ {t("Serverul CRM nu ajunge la device ({motiv}). Pagina se cere direct din browser și apare doar dacă acest calculator e în rețeaua device-ului.", { motiv: session.unreachable })}</p>}
@@ -231,7 +239,27 @@ export default function DeviceViewer({ deviceId, name, links, address, hasLogin 
           // izolat de CRM: fără „allow-same-origin”, codul de pe device nu ajunge la datele sau sesiunea CRM-ului
           <iframe ref={frame} key={session.attempt} src={session.proxy} title={name} allow="fullscreen" sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads" className="size-full border-0 bg-white" />
         ) : session.insecure && !session.local ? (
-          <p className="p-4 text-sm text-ink-soft">{t("Serverul CRM nu ajunge la device ({motiv}). Verifică adresa și că device-ul e pornit și accesibil de pe server.", { motiv: session.unreachable ?? "—" })}</p>
+          <div className="flex flex-col gap-3 p-4 text-sm">
+            <p className="font-semibold">{t("Serverul CRM nu ajunge la pagina device-ului.")}</p>
+            <ul className="flex flex-col gap-1 text-xs">
+              {(session.tried.length ? session.tried : [{ label: link.label, raw: link.raw, reason: session.unreachable ?? "—" }]).map((x) => (
+                <li key={x.raw} className="flex flex-wrap gap-x-2">
+                  <span className="font-medium">{t(x.label)}</span>
+                  <span className="font-mono">{x.raw}</span>
+                  <span className="text-st-cancelled">{x.reason}</span>
+                </li>
+              ))}
+            </ul>
+            <ul className="list-disc space-y-1 pl-4 text-xs text-ink-soft">
+              <li>{t("Verifică în fișa device-ului adresa paginii de gestionare: dacă pagina e pe alt port, scrie-l (ex. http://1.2.3.4:8080).")}</li>
+              <li>{t("Dacă device-ul e accesibil doar prin VPN / Wireguard, completează adresa respectivă în fișă: serverul CRM o încearcă singur.")}</li>
+              <li>{t("„Filă nouă” deschide adresa direct din browser: merge doar dacă acest calculator e în rețeaua device-ului.")}</li>
+            </ul>
+            <div className="flex flex-wrap gap-1.5">
+              <button type="button" onClick={reload} className={small}>⟳ {t("Reîncearcă")}</button>
+              <a href={`/devices?id=${deviceId}`} className={small}>{t("Deschide fișa device-ului")}</a>
+            </div>
+          </div>
         ) : (
           // fără „allow-top-navigation”: pagina device-ului nu poate muta CRM-ul în altă parte
           <iframe key={session.attempt} src={link.url} title={name} referrerPolicy="no-referrer" allow="local-network-access; local-network; loopback-network; fullscreen" sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads" className="size-full border-0 bg-white" />

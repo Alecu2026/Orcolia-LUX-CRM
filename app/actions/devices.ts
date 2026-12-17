@@ -11,7 +11,7 @@ import { decryptSecret, encryptSecret } from "@/lib/secret-box";
 import { DEVICE_FIELDS, DEVICE_MAX_EXTRA, DEVICE_MAX_ROWS, DEVICE_MAX_TEXT, deviceLinks, packExtra, safeDeviceUrl, unpackExtra, type DeviceInput, type DevicePatch, type DeviceRow, type DeviceSecretKey, type MappedDevices } from "@/lib/devices";
 import { allocateDeviceSeqs, DEVICE_LIST_MAX, deviceProjectOptions, deviceScope, deviceUserOptions, listDevices, newObjectId, toDeviceRow, type DeviceUserOpt } from "@/lib/services/devices";
 import { parseDeviceFile } from "@/lib/services/device-file";
-import { openDeviceProxy } from "@/lib/services/device-proxy";
+import { openDeviceProxy, probeDevice } from "@/lib/services/device-proxy";
 import { getSessionToken, hashToken } from "@/lib/session";
 
 const OID = /^[0-9a-f]{24}$/i;
@@ -362,11 +362,21 @@ export async function deviceConnectAction(id: string, address?: string): Promise
   return { url: link.url, user: login, password };
 }
 
+export type DeviceProxyResult = {
+  url?: string;
+  /** Adresa device-ului deschisă prin proxy (alta decât cea cerută, dacă aceea nu răspunde). */
+  address?: string;
+  unreachable?: string;
+  /** Adresele încercate fără succes, cu motivul. */
+  tried?: { label: string; raw: string; reason: string }[];
+};
+
 /**
  * Adresa din CRM prin care serverul aduce pagina device-ului (lib/services/device-proxy.ts).
  * `unreachable` = serverul CRM nu ajunge la device (de ex. nu e în rețeaua / VPN-ul lui): rămâne calea directă din browser.
+ * Cu `fallback` (adresa n-a fost aleasă de utilizator): dacă prima adresă nu răspunde, se încearcă celelalte (IP, Wireguard, APN, LAN2), toate deodată, și se ia prima care merge, în ordinea fișei.
  */
-export async function deviceProxyAction(id: string, address?: string): Promise<{ url?: string; unreachable?: string }> {
+export async function deviceProxyAction(id: string, address?: string, fallback = false): Promise<DeviceProxyResult> {
   const user = await requireUser();
   if (!can(user, "devices.view") || !can(user, "devices.open") || DEMO || !OID.test(id ?? "")) return {};
   const d = await prisma.device.findFirst({ where: { AND: [{ id }, deviceScope(user)] } });
@@ -375,7 +385,20 @@ export async function deviceProxyAction(id: string, address?: string): Promise<{
   const link = links.find((l) => l.raw === address) ?? links[0];
   const token = await getSessionToken();
   if (!link || !token) return {};
-  return openDeviceProxy({ userId: user.id, deviceId: id, sessionHash: hashToken(token), url: link.url });
+  const order = fallback ? [link, ...links.filter((l) => l !== link)] : [link];
+  const probes = order.map((l) => probeDevice(l.url).catch((e: unknown) => (e instanceof Error ? e.message : String(e))));
+  const tried: NonNullable<DeviceProxyResult["tried"]> = [];
+  for (let i = 0; i < order.length; i++) {
+    const failed = await probes[i];
+    if (failed) {
+      tried.push({ label: order[i].label, raw: order[i].raw, reason: failed });
+      continue;
+    }
+    const opened = await openDeviceProxy({ userId: user.id, deviceId: id, sessionHash: hashToken(token), url: order[i].url, probed: true });
+    if ("url" in opened) return { url: opened.url, address: order[i].raw, tried };
+    tried.push({ label: order[i].label, raw: order[i].raw, reason: opened.unreachable });
+  }
+  return { unreachable: tried[0]?.reason ?? "—", tried };
 }
 
 const openRights = (user: CurrentUser) => ({ canOpen: can(user, "devices.open"), canConnect: can(user, "devices.open") && can(user, "devices.connect") });
