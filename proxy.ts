@@ -74,7 +74,17 @@ function buildCsp(nonce: string, deviceFrame = false): string {
 /** Pagini publice fără autentificare (previzualizarea facturii prin link): nu trec prin verificarea de sesiune, dar primesc același CSP. */
 const OPEN_PATHS = ["/invoice/public", "/citire/verifica", "/citire/confirma"];
 
+/** Adresa separată a paginilor device-urilor (DEVICE_PROXY_ORIGIN): acolo nu e login de CRM; next.config.mjs trimite orice cale la proxy-ul device-urilor. */
+const DEVICE_PROXY_HOST = (() => {
+  try {
+    return new URL(process.env.DEVICE_PROXY_ORIGIN?.trim() ?? "").hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+})();
+
 export function proxy(req: NextRequest) {
+  if (DEVICE_PROXY_HOST && (req.headers.get("host") ?? "").split(":")[0].toLowerCase() === DEVICE_PROXY_HOST) return NextResponse.next();
   const nonce = btoa(crypto.randomUUID());
   const csp = buildCsp(nonce, req.nextUrl.pathname.startsWith(DEVICE_FRAME_PATH));
   const res = proxyInner(req, nonce, csp);

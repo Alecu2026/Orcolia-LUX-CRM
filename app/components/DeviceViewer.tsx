@@ -28,6 +28,15 @@ function askExtension(message: ExtensionMessage): Promise<boolean> {
   });
 }
 
+/** Adresa vine de pe altă origine decât CRM-ul (proxy-ul pe adresa lui)? Doar atunci cadrul poate rămâne fără sandbox. */
+const otherOrigin = (url: string) => {
+  try {
+    return new URL(url, window.location.href).origin !== window.location.origin;
+  } catch {
+    return false;
+  }
+};
+
 /** Adresă din rețeaua locală: pe acestea Chrome / Edge le lasă într-un CRM pe https, după „Permite” la accesul în rețeaua locală. */
 const isLocalHost = (h: string) => /^(10\.|127\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)[\d.]+$/.test(h) || h === "localhost" || h.endsWith(".local");
 
@@ -106,7 +115,7 @@ export default function DeviceViewer({ deviceId, name, links, address, hasLogin 
         return;
       }
       const path = (e.data as { crmEscape?: unknown } | null)?.crmEscape;
-      const root = /^\/api\/dp\/[\w-]{32}/.exec(el?.getAttribute("src") ?? "")?.[0];
+      const root = /^(?:https?:\/\/[^/]+)?\/api\/dp\/[\w-]{32}/.exec(el?.getAttribute("src") ?? "")?.[0];
       if (!el || e.source !== el.contentWindow || typeof path !== "string" || !root || !path.startsWith("/") || path.startsWith("//")) return;
       const now = Date.now();
       escapes.current = [...escapes.current.filter((x) => now - x < 10_000), now];
@@ -236,8 +245,9 @@ export default function DeviceViewer({ deviceId, name, links, address, hasLogin 
         ) : session.self ? (
           <p className="p-4 text-sm text-ink-soft">{t("Adresa device-ului este chiar a CRM-ului: verifică URL-ul din fișa device-ului.")}</p>
         ) : session.proxy ? (
-          // izolat de CRM: fără „allow-same-origin”, codul de pe device nu ajunge la datele sau sesiunea CRM-ului
-          <iframe ref={frame} key={session.attempt} src={session.proxy} title={name} allow="fullscreen" sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads" className="size-full border-0 bg-white" />
+          // izolat de CRM: pe adresa CRM-ului, cadru „sandbox” fără „allow-same-origin” (codul de pe device nu ajunge la datele sau sesiunea CRM-ului);
+          // pe adresa separată a proxy-ului (DEVICE_PROXY_ORIGIN) izolarea o face originea diferită, iar fără sandbox cadrele unei interfețe cu frameset se văd și se pot naviga între ele
+          <iframe ref={frame} key={session.attempt} src={session.proxy} title={name} allow="fullscreen" sandbox={otherOrigin(session.proxy) ? undefined : "allow-scripts allow-forms allow-modals allow-popups allow-downloads"} className="size-full border-0 bg-white" />
         ) : session.insecure && !session.local ? (
           <div className="flex flex-col gap-3 p-4 text-sm">
             <p className="font-semibold">{t("Serverul CRM nu ajunge la pagina device-ului.")}</p>

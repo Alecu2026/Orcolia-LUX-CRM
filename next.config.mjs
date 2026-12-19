@@ -1,3 +1,18 @@
+/**
+ * Adresa separată a paginilor device-urilor (DEVICE_PROXY_ORIGIN, vezi lib/services/device-proxy.ts), sau null. Pe ea se servesc doar paginile device-urilor (/api/dp/<cheie>/…), nimic din CRM.
+ * Se citește la build: după ce o schimbi în .env, e nevoie de un build nou (deploy).
+ */
+const DP = (() => {
+  try {
+    const u = new URL(process.env.DEVICE_PROXY_ORIGIN?.trim() ?? "");
+    return /^https?:$/.test(u.protocol) ? u : null;
+  } catch {
+    return null;
+  }
+})();
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const dpHost = DP && { type: "host", value: escapeRe(DP.hostname.toLowerCase()) };
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   /* config options here */
@@ -51,10 +66,21 @@ const nextConfig = {
   async redirects() {
     return [
       // fără bara de la sfârșit, ca înainte; nu și pentru cererile venite din cadrele izolate ale device-urilor (cross-site): adresa lor se păstrează întreagă, ca să ajungă corect la device
-      { source: "/:path((?!api/dp/).+)/", missing: [{ type: "header", key: "sec-fetch-site", value: "cross-site" }], destination: "/:path", permanent: true },
+      { source: "/:path((?!api/dp/).+)/", missing: [{ type: "header", key: "sec-fetch-site", value: "cross-site" }, ...(dpHost ? [dpHost] : [])], destination: "/:path", permanent: true },
       { source: "/portal/tickets", destination: "/portal/cereri", permanent: true },
       { source: "/portal/tickets/:id", destination: "/portal/cereri/:id", permanent: true },
     ];
+  },
+  async rewrites() {
+    if (!dpHost) return [];
+    return {
+      beforeFiles: [
+        // pe adresa paginilor device-urilor, o cale din afara cheii („/x.asp” calculat în codul paginii device-ului, „/login” al CRM-ului): la proxy, care o pune sub cheie (din Referer) sau dă 404
+        { source: "/:path((?!api/dp/).*)", has: [dpHost], destination: "/api/dp/__out/:path" },
+        // cererile trimise spre CRM din pagina unui device: respinse (adresele sunt din aceeași familie, deci cookie-ul de sesiune al CRM-ului ar pleca și el)
+        { source: "/:path*", has: [{ type: "header", key: "origin", value: escapeRe(DP.origin) }], missing: [dpHost], destination: "/api/dp/__deny" },
+      ],
+    };
   },
   // Parser MIME pentru emailurile primite (IMAP): se încarcă din node_modules, nu se împachetează în bundle.
   serverExternalPackages: ["mailparser", "pdfkit"],

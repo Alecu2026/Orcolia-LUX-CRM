@@ -73,6 +73,7 @@ Fișier `.env` în rădăcina proiectului (model: `.env.example`). Cele esenția
 | `INTERNAL_APP_URL` | **nou:** adresa la care serverul se apelează pe el însuși (ex. `http://127.0.0.1:3000`), pentru PDF-ul facturii |
 | `CHROME_PATH` | **nou:** opțional, calea spre Chrome/Chromium pentru PDF (vezi secțiunea 6) |
 | `UPLOAD_DIR` | folderul în care se salvează pozele și atașamentele (secțiunea 7); implicit `./storage` lângă aplicație |
+| `DEVICE_PROXY_ORIGIN` | **nou, opțional:** adresa separată pe care CRM-ul arată paginile device-urilor (Devices → deschide), ex. `https://dp.crm.dns.accahul.md`. Fără ea, paginile stau pe adresa CRM-ului, fiecare în cadrul ei izolat, iar interfețele cu cadre (frameset: routere vechi cu `home.asp` + `header.asp` + `main.asp`) nu merg. Cere: DNS pentru numele nou spre același server, certificat, blocul nginx din `deploy/nginx.conf.example`. Se coace la build (după ce o pui, e nevoie de un deploy) |
 
 Numele acceptă litere mari sau mici pentru `sms_token`, `crm_token`, `pbx_api_key` etc.
 
