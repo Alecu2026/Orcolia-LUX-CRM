@@ -286,7 +286,7 @@ var W=window.open;window.open=function(u){var a=[].slice.call(arguments);if(a.le
 [["HTMLImageElement","src"],["HTMLScriptElement","src"],["HTMLIFrameElement","src"],["HTMLSourceElement","src"],["HTMLLinkElement","href"],["HTMLAnchorElement","href"],["HTMLFormElement","action"]].forEach(function(p){
  var K=window[p[0]],d=K&&Object.getOwnPropertyDescriptor(K.prototype,p[1]);
  if(d&&d.set)Object.defineProperty(K.prototype,p[1],{configurable:true,enumerable:d.enumerable,get:d.get,set:function(v){d.set.call(this,fix(v))}})});
-var SA=Element.prototype.setAttribute,ABS=/^(\/|https?:)/i,NAMES=["src","href","action","formaction"];
+var SA=Element.prototype.setAttribute,ABS=/^(\/|https?:|(\.\/)*\.\.\/)/i,NAMES=["src","href","action","formaction"];
 Element.prototype.setAttribute=function(n,v){if(NAMES.indexOf(String(n).toLowerCase())>=0&&ABS.test(String(v)))v=fix(v);return SA.call(this,n,v)};
 function sweep(el){NAMES.forEach(function(n){var v=el.getAttribute&&el.getAttribute(n);if(v&&ABS.test(v)){var f=fix(v);if(f!==v)SA.call(el,n,f)}})}
 new MutationObserver(function(l){l.forEach(function(m){[].forEach.call(m.addedNodes,function(n){if(n.nodeType!==1)return;sweep(n);[].forEach.call(n.querySelectorAll("[src],[href],[action],[formaction]"),sweep)})})}).observe(document.documentElement,{childList:true,subtree:true});

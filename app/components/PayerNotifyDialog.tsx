@@ -12,6 +12,7 @@ import {
   NOTIFY_MAX_CALL_BODY,
   NOTIFY_MAX_EMAIL_BODY,
   NOTIFY_MAX_SMS_BODY,
+  NOTIFY_MAX_WA_BODY,
   NOTIFY_MAX_SUBJECT,
   NOTIFY_PDF_PART_SIZE,
   NOTIFY_PRESETS,
@@ -36,9 +37,9 @@ export type Recipient = { id: string; flags: number };
 
 type Phase = "compose" | "confirm" | "sending" | "done";
 type Channel = { sent: number; failed: number; skipped: number };
-type Failure = { id: string; name: string; channel: "Email" | "SMS" | "Apel"; detail: string };
-type Field = "subject" | "email" | "sms" | "call" | "pdftitle" | "pdf";
-type Draft = { subject: string; email: string; sms: string; ascii: boolean; call?: string; voice?: string; pdfTitle?: string; pdf?: string; pdfLayout?: "letter" | "plain"; signTitle?: string; signName?: string };
+type Failure = { id: string; name: string; channel: "Email" | "SMS" | "WhatsApp" | "Apel"; detail: string };
+type Field = "subject" | "email" | "sms" | "wa" | "call" | "pdftitle" | "pdf";
+type Draft = { subject: string; email: string; sms: string; wa?: string; ascii: boolean; call?: string; voice?: string; pdfTitle?: string; pdf?: string; pdfLayout?: "letter" | "plain"; signTitle?: string; signName?: string };
 /** Un fișier PDF de tipărit (o parte din campanie): câte o foaie pe plătitor. */
 type PdfPart = { n: number; from: number; to: number; count: number; url: string };
 
@@ -72,6 +73,7 @@ export default function PayerNotifyDialog({
   emailEnabled,
   smsEnabled,
   callEnabled,
+  waEnabled = false,
   userEmail,
   templates,
   onSaveTemplate,
@@ -94,6 +96,8 @@ export default function PayerNotifyDialog({
   emailEnabled: boolean;
   smsEnabled: boolean;
   callEnabled: boolean;
+  /** WhatsApp configurat (WAHA), activ și cu dreptul de trimitere. Mesajele intră în coada WhatsApp și pleacă pe rând, cu pauze. */
+  waEnabled?: boolean;
   userEmail: string;
   templates: PayerTemplate[];
   /** Salvează textul curent ca șablon nou (optimist, în pagină). */
@@ -114,11 +118,13 @@ export default function PayerNotifyDialog({
   const canSms = smsEnabled && smsCount > 0;
   // Apelul are nevoie de un telefon valid, la fel ca SMS-ul.
   const canCall = callEnabled && smsCount > 0;
+  const canWa = waEnabled && smsCount > 0;
 
   const [phase, setPhase] = useState<Phase>("compose");
   const [useEmail, setUseEmail] = useState(canEmail);
   const [useSms, setUseSms] = useState(canSms && !canEmail);
   const [useCall, setUseCall] = useState(false);
+  const [useWa, setUseWa] = useState(false);
   // PDF tipărit: nu are nevoie de email/telefon, deci e disponibil pentru oricine din listă.
   const [usePdf, setUsePdf] = useState(false);
   // Fereastra se montează doar după un click (nu la SSR), deci putem citi ciorna direct la inițializare.
@@ -126,6 +132,7 @@ export default function PayerNotifyDialog({
   const [subject, setSubject] = useState(saved?.subject ?? "");
   const [emailBody, setEmailBody] = useState(saved?.email ?? "");
   const [smsBody, setSmsBody] = useState(saved?.sms ?? "");
+  const [waBody, setWaBody] = useState(saved?.wa ?? "");
   const [ascii, setAscii] = useState(saved?.ascii !== false);
   const [callBody, setCallBody] = useState(saved?.call ?? "");
   const [voice, setVoice] = useState(saved?.voice || DEFAULT_VOICE);
@@ -153,6 +160,7 @@ export default function PayerNotifyDialog({
   const [emailStats, setEmailStats] = useState<Channel>({ sent: 0, failed: 0, skipped: 0 });
   const [smsStats, setSmsStats] = useState<Channel>({ sent: 0, failed: 0, skipped: 0 });
   const [callStats, setCallStats] = useState<Channel>({ sent: 0, failed: 0, skipped: 0 });
+  const [waStats, setWaStats] = useState<Channel>({ sent: 0, failed: 0, skipped: 0 });
   const [pdfStats, setPdfStats] = useState<Channel>({ sent: 0, failed: 0, skipped: 0 });
   const [failures, setFailures] = useState<Failure[]>([]);
   const [runError, setRunError] = useState<string | null>(null);
@@ -169,15 +177,16 @@ export default function PayerNotifyDialog({
   const emailRef = useRef<HTMLTextAreaElement>(null);
   const smsRef = useRef<HTMLTextAreaElement>(null);
   const callRef = useRef<HTMLTextAreaElement>(null);
+  const waRef = useRef<HTMLTextAreaElement>(null);
   const pdfTitleRef = useRef<HTMLTextAreaElement>(null);
   const pdfRef = useRef<HTMLTextAreaElement>(null);
 
   // Ciorna (subiect/mesaje) și numărul de test se păstrează între sesiuni — operatorul retrimite des același text.
   useEffect(() => {
     try {
-      localStorage.setItem(DRAFT_KEY, JSON.stringify({ subject, email: emailBody, sms: smsBody, ascii, call: callBody, voice, pdfTitle, pdf: pdfBody, pdfLayout, signTitle, signName }));
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({ subject, email: emailBody, sms: smsBody, wa: waBody, ascii, call: callBody, voice, pdfTitle, pdf: pdfBody, pdfLayout, signTitle, signName }));
     } catch {}
-  }, [subject, emailBody, smsBody, ascii, callBody, voice, pdfTitle, pdfBody, pdfLayout, signTitle, signName]);
+  }, [subject, emailBody, smsBody, waBody, ascii, callBody, voice, pdfTitle, pdfBody, pdfLayout, signTitle, signName]);
 
   // adresele blob ale PDF-urilor generate se eliberează la închiderea ferestrei
   useEffect(() => () => { for (const u of pdfUrls.current) URL.revokeObjectURL(u); }, []);
@@ -197,11 +206,15 @@ export default function PayerNotifyDialog({
   const sms = smsInfo(renderedSms);
   // Textul apelului cu datele plătitorului de exemplu — acesta se ascultă la „Ascultă".
   const renderedCall = useMemo(() => renderTemplate(callBody, previewVars), [callBody, previewVars]);
+  const renderedWa = useMemo(() => renderTemplate(waBody, previewVars), [waBody, previewVars]);
+  // WhatsApp: mesajele pleacă pe rând (pauză ~{min}–{max} s între ele), deci o campanie mare durează; estimare orientativă
+  const waMinutes = Math.max(1, Math.ceil((smsCount * 14) / 60));
 
-  function applyPreset(p: { subject: string; email: string; sms: string; call: string; voice?: string; pdfTitle?: string; pdf?: string }) {
+  function applyPreset(p: { subject: string; email: string; sms: string; wa?: string; call: string; voice?: string; pdfTitle?: string; pdf?: string }) {
     setSubject(p.subject);
     setEmailBody(p.email);
     setSmsBody(p.sms);
+    setWaBody(p.wa?.trim() ? p.wa : p.sms);
     setCallBody(p.call);
     // foaia tipărită: titlul și textul șablonului (dacă le are); altfel pornește de la subiectul și textul de email (același ton, variabile la fel)
     const hasPdf = !!p.pdf?.trim();
@@ -211,13 +224,14 @@ export default function PayerNotifyDialog({
     if (p.voice) setVoice(p.voice);
     // șablonul are mesaj de apel → pornește canalul (dacă e disponibil), ca operatorul să-l vadă imediat
     if (p.call.trim() && canCall) setUseCall(true);
+    if (p.wa?.trim() && canWa) setUseWa(true);
   }
 
   function saveAsTemplate() {
     const name = tplName.trim();
     if (!name) return;
-    if (!emailBody.trim() && !smsBody.trim() && !callBody.trim() && !pdfBody.trim()) { setFormError(tr("Scrie întâi un mesaj pe care să-l salvezi.")); return; }
-    onSaveTemplate({ name, subject, email: emailBody, sms: smsBody, call: callBody, voice, pdfTitle, pdf: pdfBody });
+    if (!emailBody.trim() && !smsBody.trim() && !waBody.trim() && !callBody.trim() && !pdfBody.trim()) { setFormError(tr("Scrie întâi un mesaj pe care să-l salvezi.")); return; }
+    onSaveTemplate({ name, subject, email: emailBody, sms: smsBody, wa: waBody, call: callBody, voice, pdfTitle, pdf: pdfBody });
     setSavingTpl(false);
     setTplName("");
     setFormError(null);
@@ -227,8 +241,8 @@ export default function PayerNotifyDialog({
   function insertToken(token: string) {
     const text = `{${token}}`;
     const field = lastField.current;
-    const el = field === "subject" ? subjectRef.current : field === "sms" ? smsRef.current : field === "call" ? callRef.current : field === "pdftitle" ? pdfTitleRef.current : field === "pdf" ? pdfRef.current : emailRef.current;
-    const set = field === "subject" ? setSubject : field === "sms" ? setSmsBody : field === "call" ? setCallBody : field === "pdftitle" ? setPdfTitle : field === "pdf" ? setPdfBody : setEmailBody;
+    const el = field === "subject" ? subjectRef.current : field === "sms" ? smsRef.current : field === "wa" ? waRef.current : field === "call" ? callRef.current : field === "pdftitle" ? pdfTitleRef.current : field === "pdf" ? pdfRef.current : emailRef.current;
+    const set = field === "subject" ? setSubject : field === "sms" ? setSmsBody : field === "wa" ? setWaBody : field === "call" ? setCallBody : field === "pdftitle" ? setPdfTitle : field === "pdf" ? setPdfBody : setEmailBody;
     if (!el) return;
     const start = el.selectionStart ?? el.value.length;
     const end = el.selectionEnd ?? start;
@@ -240,7 +254,8 @@ export default function PayerNotifyDialog({
   }
 
   function validate(): string | null {
-    if (!useEmail && !useSms && !useCall && !usePdf) return tr("Alege cel puțin un canal (email, SMS, apel sau PDF).");
+    if (!useEmail && !useSms && !useCall && !useWa && !usePdf) return tr("Alege cel puțin un canal (email, SMS, WhatsApp, apel sau PDF).");
+    if (useWa && !waBody.trim()) return tr("Scrie mesajul WhatsApp.");
     if (useCall && !callBody.trim()) return tr("Scrie mesajul apelului.");
     if (usePdf && !pdfBody.trim()) return tr("Scrie textul PDF-ului.");
     if (useEmail) {
@@ -255,6 +270,7 @@ export default function PayerNotifyDialog({
     email: { enabled: useEmail, subject, body: emailBody },
     sms: { enabled: useSms, body: smsBody, ascii },
     call: { enabled: useCall, body: callBody, voice },
+    wa: { enabled: useWa, body: waBody },
   });
 
   async function sendTest() {
@@ -286,7 +302,7 @@ export default function PayerNotifyDialog({
   async function saveSchedule() {
     const err = validate();
     if (err) { setFormError(err); return; }
-    if (usePdf && !useEmail && !useSms && !useCall) { setFormError(tr("PDF-ul tipărit nu se poate programa: alege email, SMS sau apel.")); return; }
+    if (usePdf && !useEmail && !useSms && !useCall && !useWa) { setFormError(tr("PDF-ul tipărit nu se poate programa: alege email, SMS, WhatsApp sau apel.")); return; }
     if (!schedName.trim()) { setFormError(tr("Dă un nume programării.")); return; }
     const root = pickerRef.current;
     const raw = (root?.querySelector('input[name="reminderSchedule"]') as HTMLInputElement | null)?.value ?? "";
@@ -323,24 +339,26 @@ export default function PayerNotifyDialog({
   }
 
   function tally(results: RecipientResult[]) {
-    const add = (prev: Channel, key: "email" | "sms" | "call") => {
+    const add = (prev: Channel, key: "email" | "sms" | "call" | "wa") => {
       const next = { ...prev };
-      for (const r of results) next[r[key].status]++;
+      for (const r of results) if (r[key]) next[r[key]!.status]++;
       return next;
     };
     setEmailStats((p) => add(p, "email"));
     setSmsStats((p) => add(p, "sms"));
     setCallStats((p) => add(p, "call"));
+    setWaStats((p) => add(p, "wa"));
     const bad: Failure[] = [];
     for (const r of results) {
       if (r.email.status === "failed") bad.push({ id: r.id, name: r.name, channel: "Email", detail: r.email.detail ?? "" });
       if (r.sms.status === "failed") bad.push({ id: r.id, name: r.name, channel: "SMS", detail: r.sms.detail ?? "" });
       if (r.call.status === "failed") bad.push({ id: r.id, name: r.name, channel: "Apel", detail: r.call.detail ?? "" });
+      if (r.wa?.status === "failed") bad.push({ id: r.id, name: r.name, channel: "WhatsApp", detail: r.wa.detail ?? "" });
     }
     if (bad.length) setFailures((p) => [...p, ...bad].slice(0, 500));
   }
 
-  const hasDigital = useEmail || useSms || useCall;
+  const hasDigital = useEmail || useSms || useCall || useWa;
   const pdfPartCount = Math.ceil(recipients.length / NOTIFY_PDF_PART_SIZE);
   const workTotal = recipients.length * ((hasDigital ? 1 : 0) + (usePdf ? 1 : 0));
 
@@ -516,6 +534,14 @@ export default function PayerNotifyDialog({
                 onChange={setUseSms}
               />
               <ChannelToggle
+                label="WhatsApp"
+                icon="🟢"
+                checked={useWa}
+                disabled={!canWa}
+                hint={!waEnabled ? tr("WhatsApp neconectat sau fără drept") : smsCount === 0 ? tr("nimeni nu are telefon") : `${nf(smsCount)} ${tr("destinatari")}`}
+                onChange={(v) => { setUseWa(v); if (v && !waBody.trim()) setWaBody(smsBody || emailBody); }}
+              />
+              <ChannelToggle
                 label={tr("Apel")}
                 icon="📞"
                 checked={useCall}
@@ -627,6 +653,25 @@ export default function PayerNotifyDialog({
               </div>
             )}
 
+            {useWa && (
+              <div className="flex flex-col gap-2" data-wa-section>
+                <label className="text-xs font-semibold text-ink-soft">{tr("WhatsApp — mesaj")}</label>
+                <textarea
+                  ref={waRef}
+                  value={waBody}
+                  maxLength={NOTIFY_MAX_WA_BODY}
+                  onFocus={() => (lastField.current = "wa")}
+                  onChange={(e) => setWaBody(e.target.value)}
+                  rows={4}
+                  placeholder={tr("Mesaj… folosește {nume}, {suma} etc.", { nume: "{nume}", suma: "{suma}" })}
+                  className={`${inputCls} py-2.5`}
+                />
+                <p className="text-xs text-ink-soft">
+                  {tr("Mesajele WhatsApp pleacă pe rând, cu pauză între ele (și cel mult o limită pe zi), ca numărul să nu fie blocat: {n} destinatari ≈ {m} min. Trimite doar mesaje la care clientul se așteaptă.", { n: nf(smsCount), m: nf(waMinutes) })} · {waBody.length}/{NOTIFY_MAX_WA_BODY}
+                </p>
+              </div>
+            )}
+
             {useCall && (
               <div className="flex flex-col gap-2">
                 <label className="text-xs font-semibold text-ink-soft">{tr("Apel — mesajul pe care îl spune robotul")}</label>
@@ -693,7 +738,7 @@ export default function PayerNotifyDialog({
             )}
 
             {/* Previzualizare */}
-            {(useEmail || useSms) && (
+            {(useEmail || useSms || useWa) && (
               <div className="rounded-xl border border-dashed border-[var(--color-line)] p-3">
                 <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-ink-soft">{tr("Previzualizare")} · {previewName}</p>
                 {useEmail && (
@@ -707,6 +752,11 @@ export default function PayerNotifyDialog({
                     {renderedSms || tr("(mesaj gol)")}
                   </div>
                 )}
+                {useWa && (
+                  <div className="mt-2 w-fit max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-bl-sm bg-[#dcf8c6] px-3 py-2 text-[13px] text-black" data-wa-preview>
+                    {renderedWa || tr("(mesaj gol)")}
+                  </div>
+                )}
               </div>
             )}
 
@@ -714,7 +764,7 @@ export default function PayerNotifyDialog({
             <div className="flex flex-wrap items-center gap-2 rounded-xl bg-[var(--color-surface-2)] p-3 text-xs">
               <span className="font-semibold">{tr("Test înainte de trimitere:")}</span>
               {useEmail && <span className="text-ink-soft">{tr("email la")} {userEmail}</span>}
-              {(useSms || useCall) && (
+              {(useSms || useCall || useWa) && (
                 <input
                   value={testPhone}
                   onChange={(e) => setTestPhone(e.target.value)}
@@ -726,7 +776,7 @@ export default function PayerNotifyDialog({
               <button
                 type="button"
                 onClick={sendTest}
-                disabled={testing || (!useEmail && !useSms && !useCall)}
+                disabled={testing || (!useEmail && !useSms && !useCall && !useWa)}
                 className="tap ml-auto h-8 rounded-lg border border-[var(--color-line)] bg-[var(--color-surface)] px-3 font-medium hover:bg-brand-soft disabled:opacity-50"
               >
                 {testing ? tr("Se trimite…") : tr("Trimite test")}
@@ -790,6 +840,12 @@ export default function PayerNotifyDialog({
                     {total - smsCount > 0 && <span className="text-ink-soft"> ({tr("{n} fără telefon valid vor fi omiși", { n: nf(total - smsCount) })})</span>}
                   </li>
                 )}
+                {useWa && (
+                  <li data-confirm-wa>
+                    <b>{nf(smsCount)}</b> {tr("mesaje WhatsApp, puse în coadă: pleacă pe rând, cu pauze (aprox. {m} min), nu toate odată", { m: nf(waMinutes) })}
+                    {total - smsCount > 0 && <span className="text-ink-soft"> ({tr("{n} fără telefon valid vor fi omiși", { n: nf(total - smsCount) })})</span>}
+                  </li>
+                )}
                 {useCall && (
                   <li>
                     {tr("{n} apeluri trimise acum la gateway-ul de apeluri (robotul sună plătitorul și spune mesajul). Gateway-ul confirmă doar primirea cererii, nu și că apelul a avut loc.", { n: nf(smsCount) })}
@@ -832,6 +888,7 @@ export default function PayerNotifyDialog({
             <div className="grid gap-2 sm:grid-cols-2">
               {useEmail && <StatCard title={tr("✉ Email")} s={emailStats} />}
               {useSms && <StatCard title={tr("💬 SMS")} s={smsStats} />}
+              {useWa && <StatCard title="🟢 WhatsApp" s={waStats} sentLabel={tr("Puse în coadă")} />}
               {useCall && <StatCard title={`📞 ${tr("Apel")}`} s={callStats} sentLabel={tr("Trimise la gateway")} />}
               {usePdf && <StatCard title={"📄 PDF"} s={pdfStats} sentLabel={tr("Foi generate")} />}
             </div>
@@ -862,6 +919,14 @@ export default function PayerNotifyDialog({
                   {callStats.failed > 0 ? ` ${tr("Cele respinse rămân în registru și pot fi exportate pentru autoinformarea PBX.")}` : ""}
                 </p>
                 <Link href="/pbx?tab=notificari" className="tap mt-2 inline-flex h-9 cursor-pointer items-center rounded-lg border border-[var(--color-line)] px-4 text-xs font-semibold hover:bg-brand-soft">{tr("Deschide registrul de apeluri →")}</Link>
+              </div>
+            )}
+
+            {useWa && !sending && waStats.sent > 0 && (
+              <div className="rounded-xl border border-[var(--color-line)] p-3 text-sm" data-wa-done>
+                <p className="font-semibold">🟢 {tr("{n} mesaje WhatsApp în coadă", { n: nf(waStats.sent) })}</p>
+                <p className="mt-1 text-xs text-ink-soft">{tr("Pleacă pe rând, cu pauze, ca numărul să nu fie blocat. Urmărește-le pe pagina WhatsApp; rezultatul fiecăruia apare în Jurnalul de notificări.")}</p>
+                <Link href="/whatsapp" className="tap mt-2 inline-flex h-9 cursor-pointer items-center rounded-lg border border-[var(--color-line)] px-4 text-xs font-semibold hover:bg-brand-soft">{tr("Deschide pagina WhatsApp →")}</Link>
               </div>
             )}
 

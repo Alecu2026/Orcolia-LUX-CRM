@@ -14,7 +14,7 @@ export async function GET(req: NextRequest) {
   if (!user) return NextResponse.json({ items: [] }, { status: 401 });
 
   // Căutarea de clienți alimentează selectoarele din formulare: oricine are voie să aleagă un client într-un formular (sau să vadă clienții).
-  const allowed = canAny(user, ["clients.view", "payers.view", "invoices.create", "invoices.edit", "tasks.create", "tasks.edit", "appointments.manage", "projects.create", "projects.edit"]);
+  const allowed = canAny(user, ["clients.view", "payers.view", "invoices.create", "invoices.edit", "tasks.create", "tasks.edit", "appointments.manage", "projects.create", "projects.edit", "whatsapp.send"]);
   if (!allowed) return NextResponse.json({ items: [] }, { status: 403 });
 
   const id = req.nextUrl.searchParams.get("id");

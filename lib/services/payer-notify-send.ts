@@ -7,6 +7,7 @@ import { sendPayerNotificationEmail } from "../email";
 import { withDeliveryMeta } from "../delivery-log";
 import { sendSms } from "../sms";
 import { sendCall } from "../call-gateway";
+import { queueRendered } from "./whatsapp";
 import { openIssuesByClient } from "./meter-issues";
 import { ISSUE_LABELS } from "../meter-issues";
 import {
@@ -15,6 +16,7 @@ import {
   NOTIFY_MAX_EMAIL_BODY,
   NOTIFY_MAX_SMS_BODY,
   NOTIFY_MAX_SUBJECT,
+  NOTIFY_MAX_WA_BODY,
   buildVars,
   isEmail,
   normalizePhone,
@@ -31,7 +33,7 @@ const CONCURRENCY = 5;
 // ── Trimitere (în loturi, apelată în buclă de client) ─────────────────────────────────────────
 
 export type ChannelOutcome = { status: "sent" | "failed" | "skipped"; detail?: string };
-export type RecipientResult = { id: string; name: string; email: ChannelOutcome; sms: ChannelOutcome; call: ChannelOutcome; /** Foaia PDF de tipărit (generată separat, vezi /api/platitori/notificari/pdf). */ pdf?: ChannelOutcome };
+export type RecipientResult = { id: string; name: string; email: ChannelOutcome; sms: ChannelOutcome; call: ChannelOutcome; /** WhatsApp: „sent” = pus în coadă (mesajul pleacă pe rând, cu pauze; rezultatul real apare în Jurnal). */ wa?: ChannelOutcome; /** Foaia PDF de tipărit (generată separat, vezi /api/platitori/notificari/pdf). */ pdf?: ChannelOutcome };
 
 export type SendChunkInput = {
   /** Generat pe client, identic pentru toate loturile unei trimiteri — face retrimiterea unui lot idempotentă. */
@@ -46,6 +48,7 @@ export type SendChunkInput = {
   email: { enabled: boolean; subject: string; body: string };
   sms: { enabled: boolean; body: string; ascii: boolean };
   call: { enabled: boolean; body: string; voice: string };
+  wa?: { enabled: boolean; body: string };
 };
 
 export type SendChunkResult = { ok: true; results: RecipientResult[] } | { ok: false; error: string };
@@ -64,9 +67,14 @@ async function pool<T>(items: T[], size: number, fn: (item: T) => Promise<void>)
   );
 }
 
-export function validateMessage(input: Pick<SendChunkInput, "email" | "sms" | "call">): string | null {
-  const { email, sms, call } = input;
-  if (!email.enabled && !sms.enabled && !call?.enabled) return "Alege cel puțin un canal (email, SMS sau apel).";
+export function validateMessage(input: Pick<SendChunkInput, "email" | "sms" | "call" | "wa">): string | null {
+  const { email, sms, call, wa } = input;
+  if (!email.enabled && !sms.enabled && !call?.enabled && !wa?.enabled) return "Alege cel puțin un canal (email, SMS, apel sau WhatsApp).";
+  if (wa?.enabled) {
+    if (!wa.body.trim()) return "Mesajul WhatsApp este gol.";
+    if (wa.body.length > NOTIFY_MAX_WA_BODY) return `Mesajul WhatsApp depășește ${NOTIFY_MAX_WA_BODY} de caractere.`;
+    if (!env.whatsapp.enabled) return "WhatsApp nu este configurat (WAHA_URL / WAHA_API_KEY).";
+  }
   if (call?.enabled) {
     if (!call.body.trim()) return "Mesajul apelului este gol.";
     if (call.body.length > NOTIFY_MAX_CALL_BODY) return `Mesajul apelului depășește ${NOTIFY_MAX_CALL_BODY} de caractere.`;
@@ -115,9 +123,10 @@ export async function deliverNotificationChunk(user: Sender, input: SendChunkInp
 
   const { email, sms } = input;
   const call = input.call ?? { enabled: false, body: "", voice: "" };
-  const needsInvoice = usesTokens(email.subject, email.body, sms.body, call.body);
+  const wa = input.wa ?? { enabled: false, body: "" };
+  const needsInvoice = usesTokens(email.subject, email.body, sms.body, call.body, wa.body);
   // {neregula} / {termen_remediere}: neregulile deschise ale contoarelor plătitorului
-  const needsIssues = [email.subject, email.body, sms.body, call.body].some((tp) => /\{(neregula|termen_remediere)\}/.test(tp ?? ""));
+  const needsIssues = [email.subject, email.body, sms.body, call.body, wa.body].some((tp) => /\{(neregula|termen_remediere)\}/.test(tp ?? ""));
   const issuesBy = needsIssues ? await openIssuesByClient(ids) : new Map<string, { contor: string; kind: keyof typeof ISSUE_LABELS; dueAt: string | null }[]>();
 
   const [clients, invoices, already, company, queuedAlready] = await Promise.all([
@@ -159,6 +168,8 @@ export async function deliverNotificationChunk(user: Sender, input: SendChunkInp
   }[] = [];
   const notifiedIds = new Set<string>();
   const results = new Map<string, RecipientResult>();
+  const waRows: { to: string; toName: string | null; clientId: string | null; body: string }[] = [];
+  const waByClient = new Map<string, RecipientResult>();
 
   await pool(ids, CONCURRENCY, async (id) => {
     const c = byId.get(id);
@@ -168,6 +179,7 @@ export async function deliverNotificationChunk(user: Sender, input: SendChunkInp
       email: { status: "skipped", detail: c ? undefined : "Plătitor inexistent" },
       sms: { status: "skipped", detail: c ? undefined : "Plătitor inexistent" },
       call: { status: "skipped", detail: c ? undefined : "Plătitor inexistent" },
+      ...(wa.enabled ? { wa: { status: "skipped" as const, detail: c ? undefined : "Plătitor inexistent" } } : {}),
     };
     results.set(id, res);
     if (!c) return;
@@ -230,6 +242,16 @@ export async function deliverNotificationChunk(user: Sender, input: SendChunkInp
       }
     }
 
+    if (wa.enabled) {
+      const phone = normalizePhone(c.phone);
+      if (!phone) {
+        res.wa = { status: "skipped", detail: "Fără telefon valid" };
+      } else {
+        waRows.push({ to: phone, toName: c.name, clientId: c.id, body: renderTemplate(wa.body, vars) });
+        waByClient.set(c.id, res);
+      }
+    }
+
     if (call.enabled) {
       const phone = normalizePhone(c.phone);
       if (callQueued.has(c.id)) {
@@ -268,6 +290,16 @@ export async function deliverNotificationChunk(user: Sender, input: SendChunkInp
     }
   });
 
+  // WhatsApp: mesajele intră în coadă (pleacă pe rând, cu pauze, ca numărul să nu fie blocat); jurnalul îl scrie coada, la trimiterea reală
+  if (waRows.length) {
+    try {
+      const q = await queueRendered(user, input.campaignId, input.audience === "clients" ? "clients" : "payers", waRows);
+      for (const [clientId, r] of waByClient) r.wa = q.duplicates.has(clientId) ? { status: "skipped", detail: "Deja în coada WhatsApp a acestei campanii" } : { status: "sent", detail: "în coada WhatsApp" };
+    } catch (e) {
+      for (const r of waByClient.values()) r.wa = { status: "failed", detail: errText(e) };
+    }
+  }
+
   // Jurnalul și „ultima notificare" se scriu DUPĂ trimitere; dacă scrierea eșuează, mesajele au plecat deja —
   // nu transformăm asta într-o eroare a lotului (clientul ar crede că nu s-a trimis nimic).
   const now = new Date();
@@ -283,7 +315,7 @@ export async function deliverNotificationChunk(user: Sender, input: SendChunkInp
   if (notifiedIds.size) await invalidatePayers({ soft: true });
 
   if (input.index === 0) {
-    const channels = [email.enabled ? "email" : null, sms.enabled ? "SMS" : null, call.enabled ? "apel" : null].filter(Boolean).join(" + ");
+    const channels = [email.enabled ? "email" : null, sms.enabled ? "SMS" : null, call.enabled ? "apel" : null, wa.enabled ? "WhatsApp" : null].filter(Boolean).join(" + ");
     await logAudit(
       { id: user.id, name: user.name, role: user.role, isSuperAdmin: user.isSuperAdmin },
       {
@@ -291,7 +323,7 @@ export async function deliverNotificationChunk(user: Sender, input: SendChunkInp
         module: "Notifications",
         objectId: input.campaignId,
         objectName: `Notificare ${input.audience === "clients" ? "clienți" : "plătitori"} (${channels}) către ${Math.max(0, Math.floor(input.totalPlanned) || ids.length)} destinatari`,
-        newValue: email.enabled ? oneLine(email.subject).slice(0, 120) : (sms.enabled ? sms.body : call.body).slice(0, 120),
+        newValue: email.enabled ? oneLine(email.subject).slice(0, 120) : (sms.enabled ? sms.body : call.enabled ? call.body : wa.body).slice(0, 120),
       },
     );
   }

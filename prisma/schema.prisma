@@ -1195,6 +1195,8 @@ model PayerNotifyTemplate {
   subject   String   @default("")
   email     String   @default("")
   sms       String   @default("")
+  // Mesajul WhatsApp (lipsă = se folosește textul SMS).
+  wa        String?
   // Mesajul vorbit al notificării prin apel + vocea (vezi NOTIFY_VOICES în lib/payer-notify.ts).
   call      String?
   voice     String?
@@ -1736,4 +1738,33 @@ model Device {
   @@index([projectId])
   @@index([userId])
   @@index([accessUserIds])
+}
+
+/// Mesajele WhatsApp (prin WAHA): coada de trimitere și istoricul. Un mesaj pleacă doar când îi vine rândul: pauză între mesaje și plafon pe zi (lib/services/whatsapp.ts).
+model WhatsappMessage {
+  id         String    @id @default(auto()) @map("_id") @db.ObjectId
+  /// QUEUED | SENDING | SENT | FAILED | CANCELLED
+  status     String
+  /// număr în format E.164 (+373…)
+  to         String
+  toName     String?
+  clientId   String?   @db.ObjectId
+  body       String
+  error      String?
+  /// câte încercări de trimitere s-au făcut (WAHA căzut ⇒ mesajul rămâne în coadă, maxim 3)
+  attempts   Int       @default(0)
+  providerId String?
+  campaignId String?
+  /// de unde vine: lipsă = pagina WhatsApp; "payers" | "clients" = Notificări (la trimitere se scrie și în jurnalul de notificări); "test" = mesajul de test
+  source     String?
+  userId     String?   @db.ObjectId
+  userName   String?
+  createdAt  DateTime  @default(now())
+  sentAt     DateTime?
+
+  /// worker-ul ia primul mesaj din coadă
+  @@index([status, createdAt])
+  /// istoricul, cele mai noi primele
+  @@index([createdAt])
+  @@index([campaignId])
 }

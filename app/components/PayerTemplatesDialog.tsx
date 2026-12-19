@@ -6,6 +6,7 @@ import {
   NOTIFY_MAX_CALL_BODY,
   NOTIFY_MAX_EMAIL_BODY,
   NOTIFY_MAX_SMS_BODY,
+  NOTIFY_MAX_WA_BODY,
   NOTIFY_MAX_SUBJECT,
   NOTIFY_MAX_TEMPLATE_NAME,
   NOTIFY_PRESETS,
@@ -17,8 +18,8 @@ import { IconX } from "./icons";
 import VoicePicker from "./VoicePicker";
 import { useT } from "@/lib/i18n/context";
 
-type Field = "subject" | "email" | "sms" | "call" | "pdfTitle" | "pdf";
-const EMPTY_DRAFT: PayerTemplateDraft = { name: "", subject: "", email: "", sms: "", call: "", voice: DEFAULT_VOICE, pdfTitle: "", pdf: "" };
+type Field = "subject" | "email" | "sms" | "wa" | "call" | "pdfTitle" | "pdf";
+const EMPTY_DRAFT: PayerTemplateDraft = { name: "", subject: "", email: "", sms: "", wa: "", call: "", voice: DEFAULT_VOICE, pdfTitle: "", pdf: "" };
 const inputCls =
   "w-full rounded-lg border border-[var(--color-line)] bg-[var(--color-surface-2)] px-3 text-sm outline-none focus:border-brand";
 
@@ -51,7 +52,7 @@ export default function PayerTemplatesDialog({
     setEditing("new");
   }
   function openEdit(t: PayerTemplate) {
-    setSeed({ name: t.name, subject: t.subject, email: t.email, sms: t.sms, call: t.call, voice: t.voice || DEFAULT_VOICE, pdfTitle: t.pdfTitle ?? "", pdf: t.pdf ?? "" });
+    setSeed({ name: t.name, subject: t.subject, email: t.email, sms: t.sms, wa: t.wa ?? "", call: t.call, voice: t.voice || DEFAULT_VOICE, pdfTitle: t.pdfTitle ?? "", pdf: t.pdf ?? "" });
     setEditing(t);
   }
 
@@ -101,7 +102,7 @@ export default function PayerTemplatesDialog({
                           <p className="truncate text-sm font-semibold">{t.name}</p>
                           <p className="truncate text-[11px] text-ink-soft">
                             {t.email && "✉ "}
-                            {t.sms && "💬 "}
+                            {t.sms && "💬 "}{t.wa && "🟢 "}
                             {t.call && "📞 "}
                             {t.subject || t.email.split("\n")[0] || t.sms || t.call}
                           </p>
@@ -170,13 +171,14 @@ function TemplateForm({
   const subjectRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLTextAreaElement>(null);
   const smsRef = useRef<HTMLTextAreaElement>(null);
+  const waRef = useRef<HTMLTextAreaElement>(null);
   const callRef = useRef<HTMLTextAreaElement>(null);
   const pdfTitleRef = useRef<HTMLTextAreaElement>(null);
   const pdfRef = useRef<HTMLTextAreaElement>(null);
 
   function insert(token: string) {
     const f = last.current;
-    const el = f === "subject" ? subjectRef.current : f === "email" ? emailRef.current : f === "call" ? callRef.current : f === "pdfTitle" ? pdfTitleRef.current : f === "pdf" ? pdfRef.current : smsRef.current;
+    const el = f === "subject" ? subjectRef.current : f === "email" ? emailRef.current : f === "call" ? callRef.current : f === "wa" ? waRef.current : f === "pdfTitle" ? pdfTitleRef.current : f === "pdf" ? pdfRef.current : smsRef.current;
     if (!el) return;
     const text = `{${token}}`;
     const s = el.selectionStart ?? el.value.length;
@@ -191,7 +193,7 @@ function TemplateForm({
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!d.name.trim()) return setErr(tr("Dă un nume șablonului."));
-    if (!d.email.trim() && !d.sms.trim() && !d.call.trim() && !(d.pdf ?? "").trim()) return setErr(tr("Scrie măcar un mesaj: email, SMS, apel sau foaie PDF."));
+    if (!d.email.trim() && !d.sms.trim() && !(d.wa ?? "").trim() && !d.call.trim() && !(d.pdf ?? "").trim()) return setErr(tr("Scrie măcar un mesaj: email, SMS, WhatsApp, apel sau foaie PDF."));
     onSave({ ...d, name: d.name.trim(), subject: d.subject.trim() });
   }
 
@@ -240,6 +242,16 @@ function TemplateForm({
         onChange={(e) => setD({ ...d, sms: e.target.value })}
         rows={3}
         placeholder={tr("SMS — mesaj (scurt)")}
+        className={`${inputCls} py-2`}
+      />
+      <textarea
+        ref={waRef}
+        value={d.wa ?? ""}
+        maxLength={NOTIFY_MAX_WA_BODY}
+        onFocus={() => (last.current = "wa")}
+        onChange={(e) => setD({ ...d, wa: e.target.value })}
+        rows={3}
+        placeholder={tr("WhatsApp — mesaj (gol = se folosește textul SMS)")}
         className={`${inputCls} py-2`}
       />
       <div className="rounded-lg border border-[var(--color-line)] p-2.5">

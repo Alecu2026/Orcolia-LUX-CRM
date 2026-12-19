@@ -55,6 +55,7 @@ export default async function AppLayout({
     "meters.manage": can(user, "meters.manage"),
     "pbx.view": can(user, "pbx.view"),
     "pbx.manage": can(user, "pbx.manage"),
+    "whatsapp.view": can(user, "whatsapp.view"),
     "appointments.view": can(user, "appointments.view"),
     "users.manage": can(user, "users.manage"),
     "manual.view": canEditManual(user.email) || (manualPublished && can(user, "manual.view")),

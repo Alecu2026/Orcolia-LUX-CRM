@@ -63,6 +63,10 @@ export type PermissionKey =
   | "payers.edit"
   | "payers.notify"
   | "payers.delete"
+  // WhatsApp (WAHA): pagina, conectarea contului, trimiterea mesajelor
+  | "whatsapp.view"
+  | "whatsapp.connect"
+  | "whatsapp.send"
   // Citiri lunare din teren (introducere index, locație, poză) — fără acces la datele plătitorilor
   | "meters.read"
   // Rute de citire, comparația planificat / citit pe cititor, nereguli ale contoarelor (administrare)
@@ -194,6 +198,14 @@ export const PERMISSION_GROUPS: {
       { key: "payers.export", label: "Export plătitori (lista cu filtre, Notificări, Tabel 1C, decontare)" },
       { key: "payers.import", label: "Import plătitori din fișier" },
       { key: "meters.export", label: "Export contoare și citiri teren (CSV)" },
+    ],
+  },
+  {
+    group: "WhatsApp",
+    items: [
+      { key: "whatsapp.view", label: "Pagina WhatsApp: starea conexiunii, coada și istoricul mesajelor" },
+      { key: "whatsapp.connect", label: "Conectare și deconectare cont WhatsApp" },
+      { key: "whatsapp.send", label: "Trimitere mesaje WhatsApp (coadă), anulare și retrimitere" },
     ],
   },
   {

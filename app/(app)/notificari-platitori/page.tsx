@@ -62,6 +62,7 @@ export default async function PayerNotificationsPage({
           emailEnabled={env.smtp.enabled}
           smsEnabled={env.sms.enabled}
           callEnabled={env.voice.enabled}
+          waEnabled={env.whatsapp.enabled && can(user, "whatsapp.send")}
           userEmail={user.email}
         />
       </div>
@@ -143,6 +144,7 @@ export default async function PayerNotificationsPage({
         emailEnabled={env.smtp.enabled}
         smsEnabled={env.sms.enabled}
         callEnabled={env.voice.enabled}
+        waEnabled={env.whatsapp.enabled && can(user, "whatsapp.send")}
         userEmail={user.email}
         userId={user.id}
         isAdmin={can(user, "admin")}

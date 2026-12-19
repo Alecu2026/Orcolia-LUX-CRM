@@ -14,6 +14,7 @@ import ImpersonationBanner from "./ImpersonationBanner";
 import type { Messages, Locale } from "@/lib/i18n";
 import { BOTTOM_NAV_MAX, NAV_META, sanitizeBottomNav } from "@/lib/nav-meta";
 import BrandLogo from "@/app/components/BrandLogo";
+import WhatsappIcon from "./WhatsappIcon";
 
 /**
  * Navigare „optimistă": la click, elementul apăsat devine activ și titlul se schimbă pe loc (nu după ce vine răspunsul serverului), iar sus apare
@@ -61,6 +62,7 @@ const NAV_ICONS: Record<string, ReactNode> = {
   "/clients": usersIcon(),
   "/platitori": invoiceIcon(),
   "/notificari-platitori": bellIcon(),
+  "/whatsapp": <WhatsappIcon />,
   "/contoare": meterIcon(),
   "/contoare/citiri": pinIcon(),
   "/contoare/nereguli": shieldIcon(),

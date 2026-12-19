@@ -135,6 +135,7 @@ export default function PayerNotifyManager({
   emailEnabled,
   smsEnabled,
   callEnabled = false,
+  waEnabled = false,
   userEmail,
   userId = "",
   isAdmin = false,
@@ -157,6 +158,8 @@ export default function PayerNotifyManager({
   smsEnabled: boolean;
   /** Apeluri vocale automate configurate (Twilio + VOICE_FROM). */
   callEnabled?: boolean;
+  /** WhatsApp (WAHA) configurat, activ și utilizatorul are dreptul „WhatsApp – Trimitere”. */
+  waEnabled?: boolean;
   userEmail: string;
   /** Utilizatorul curent — pentru notițe (cine le poate modifica). */
   userId?: string;
@@ -725,7 +728,7 @@ export default function PayerNotifyManager({
 
   return (
     <div>
-      {!browseOnly && !emailEnabled && !smsEnabled && (
+      {!browseOnly && !emailEnabled && !smsEnabled && !waEnabled && (
         <div className="mb-3 rounded-xl border border-st-progress/30 bg-st-progress/10 px-4 py-3 text-sm text-st-progress">
           {t("Niciun canal de trimitere nu este configurat. Setează SMTP_* pentru email și TWILIO_* sau SMS_HTTP_URL pentru SMS (vezi .env.example).")}
         </div>
@@ -910,9 +913,10 @@ export default function PayerNotifyManager({
           {NOTIFIED_OPTIONS.map((o) => <option key={o.value} value={o.value}>{t(o.label)}</option>)}
         </select>
         <select value={viaChannel(filters.via)} onChange={(e) => setFilter({ via: composeVia(e.target.value, viaMode(filters.via)) })} className={fld(viaChannel(filters.via))} aria-label={t("Canal notificare")} title={t("Canalul pe care s-a trimis (sau nu) notificarea; se combină cu perioada de mai jos")}>
-          <option value="">{t("Canal: email, SMS, apel, PDF")}</option>
+          <option value="">{t("Canal: email, SMS, WhatsApp, apel, PDF")}</option>
           <option value="EMAIL">{t("Email")}</option>
           <option value="SMS">{t("SMS")}</option>
+          <option value="WHATSAPP">{t("WhatsApp")}</option>
           <option value="CALL">{t("Apel")}</option>
           <option value="PDF">{t("PDF (tipărit)")}</option>
         </select>
@@ -1112,6 +1116,7 @@ export default function PayerNotifyManager({
           emailEnabled={emailEnabled}
           smsEnabled={smsEnabled}
           callEnabled={callEnabled}
+          waEnabled={waEnabled}
           userEmail={userEmail}
           templates={templates}
           onSaveTemplate={createTemplate}

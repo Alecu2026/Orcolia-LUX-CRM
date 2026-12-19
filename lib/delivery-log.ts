@@ -10,7 +10,7 @@ import { DEMO } from "./demo";
  * mesajul se află singur din sesiune (acțiune a unui utilizator) sau din sursa cron / timer / bot. Jurnalul nu poate strica niciodată trimiterea: orice eroare aici e înghițită.
  */
 
-export type DeliveryChannel = "EMAIL" | "SMS" | "TELEGRAM" | "PUSH" | "INAPP";
+export type DeliveryChannel = "EMAIL" | "SMS" | "WHATSAPP" | "TELEGRAM" | "PUSH" | "INAPP";
 export type DeliveryStatus = "SENT" | "FAILED" | "SKIPPED";
 
 export type DeliveryMeta = {

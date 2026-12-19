@@ -17,6 +17,7 @@ const en: Messages = {
     clients: "Clients",
     payers: "Payers",
     payerNotify: "Notifications",
+    whatsapp: "WhatsApp",
     meters: "Meters",
     fieldReadings: "Field readings",
     meterIssues: "Meter issues",

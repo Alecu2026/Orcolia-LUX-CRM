@@ -19,6 +19,8 @@ export type ScheduleMessage = {
   email: { enabled: boolean; subject: string; body: string };
   sms: { enabled: boolean; body: string; ascii: boolean };
   call: { enabled: boolean; body: string; voice: string };
+  /** WhatsApp: opțional (programările vechi nu-l au). */
+  wa?: { enabled: boolean; body: string };
 };
 
 export type ClientCriteria = { q: string; contact: "" | "any" | "email" | "phone" | "both" };
@@ -85,6 +87,7 @@ function asMessage(raw: unknown): ScheduleMessage {
     email: { enabled: !!o.email?.enabled, subject: String(o.email?.subject ?? ""), body: String(o.email?.body ?? "") },
     sms: { enabled: !!o.sms?.enabled, body: String(o.sms?.body ?? ""), ascii: o.sms?.ascii !== false },
     call: { enabled: !!o.call?.enabled, body: String(o.call?.body ?? ""), voice: String(o.call?.voice ?? "") },
+    wa: { enabled: !!o.wa?.enabled, body: String(o.wa?.body ?? "") },
   };
 }
 
@@ -147,7 +150,9 @@ export async function runSchedule(id: string, opts: { manual?: boolean } = {}): 
     const input: SendChunkInput = { campaignId, index, totalPlanned: ids.length, ids: ids.slice(i, i + NOTIFY_CHUNK_SIZE), audience: sc.audience === "clients" ? "clients" : "payers", ...msg };
     const r = await deliverNotificationChunk(sender, input);
     if (!r.ok) return finish(false, `Trimitere oprită după ${i} destinatari: ${r.error}`);
-    for (const x of r.results) for (const ch of [x.email, x.sms, x.call]) {
+    // se numără doar canalele alese în programare (cele nealese ar apărea „omise” din oficiu)
+    for (const x of r.results) for (const ch of [msg.email.enabled ? x.email : null, msg.sms.enabled ? x.sms : null, msg.call.enabled ? x.call : null, msg.wa?.enabled ? x.wa : null]) {
+      if (!ch) continue;
       if (ch.status === "sent") sent++;
       else if (ch.status === "failed") failed++;
       else skipped++;
@@ -211,7 +216,7 @@ export async function createSchedule(
   return { ok: true, id: row.id, nextRunAt: next.toISOString() };
 }
 
-const channelsOf = (m: ScheduleMessage) => [m.email.enabled ? "email" : null, m.sms.enabled ? "SMS" : null, m.call.enabled ? "apel" : null].filter(Boolean).join(" + ");
+const channelsOf = (m: ScheduleMessage) => [m.email.enabled ? "email" : null, m.sms.enabled ? "SMS" : null, m.call.enabled ? "apel" : null, m.wa?.enabled ? "WhatsApp" : null].filter(Boolean).join(" + ");
 
 function filtersText(sc: Row): string {
   if (!sc.filters) return "";

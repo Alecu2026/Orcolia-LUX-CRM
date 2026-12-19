@@ -38,10 +38,10 @@ export type NotifyFilters = {
   /** Când a fost notificat ultima dată (din jurnalul de trimiteri). */
   notified: "" | "never" | "7d" | "30d" | "not7d" | "not30d";
   /**
-   * Canalul prin care a fost (sau NU a fost) notificat plătitorul, din jurnalul de trimiteri: "EMAIL" | "SMS" | "CALL" | "PDF" | "ANY" (orice canal);
+   * Canalul prin care a fost (sau NU a fost) notificat plătitorul, din jurnalul de trimiteri: "EMAIL" | "SMS" | "WHATSAPP" | "CALL" | "PDF" | "ANY" (orice canal);
    * prefix "!" = NU a fost notificat (ex. "!SMS"). Se combină cu perioada de mai jos; fără perioadă = oricând.
    */
-  via: "" | "ANY" | "EMAIL" | "SMS" | "CALL" | "PDF" | "!ANY" | "!EMAIL" | "!SMS" | "!CALL" | "!PDF";
+  via: "" | "ANY" | "EMAIL" | "SMS" | "WHATSAPP" | "CALL" | "PDF" | "!ANY" | "!EMAIL" | "!SMS" | "!WHATSAPP" | "!CALL" | "!PDF";
   /** "YYYY-MM-DD" — perioada personalizată pentru `via` (inclusiv ambele capete; oricare poate lipsi). */
   notifiedFrom: string;
   notifiedTo: string;
@@ -110,32 +110,34 @@ export const NOTIFIED_OPTIONS: { value: NotifyFilters["notified"]; label: string
 export const VIA_OPTIONS: { value: Exclude<NotifyFilters["via"], "">; label: string }[] = [
   { value: "EMAIL", label: "Notificați prin email" },
   { value: "SMS", label: "Notificați prin SMS" },
+  { value: "WHATSAPP", label: "Notificați prin WhatsApp" },
   { value: "CALL", label: "Notificați prin apel" },
   { value: "PDF", label: "Notificați prin PDF (tipărit)" },
   { value: "!ANY", label: "Nenotificați (orice canal)" },
   { value: "!EMAIL", label: "Nenotificați prin email" },
   { value: "!SMS", label: "Nenotificați prin SMS" },
+  { value: "!WHATSAPP", label: "Nenotificați prin WhatsApp" },
   { value: "!CALL", label: "Nenotificați prin apel" },
   { value: "!PDF", label: "Nenotificați prin PDF (tipărit)" },
 ];
 
 /** „via" e compus din două alegeri: canalul (EMAIL/SMS/CALL) și dacă s-a primit sau nu notificare ("!" în față). */
-export const viaChannel = (via: NotifyFilters["via"]): "" | "EMAIL" | "SMS" | "CALL" | "PDF" => {
+export const viaChannel = (via: NotifyFilters["via"]): "" | "EMAIL" | "SMS" | "WHATSAPP" | "CALL" | "PDF" => {
   const c = via.replace(/^!/, "");
-  return c === "EMAIL" || c === "SMS" || c === "CALL" || c === "PDF" ? c : "";
+  return c === "EMAIL" || c === "SMS" || c === "WHATSAPP" || c === "CALL" || c === "PDF" ? c : "";
 };
 export const viaMode = (via: NotifyFilters["via"]): "" | "yes" | "no" => (!via ? "" : via.startsWith("!") ? "no" : "yes");
 export const composeVia = (channel: string, mode: string): NotifyFilters["via"] =>
   (!channel && !mode ? "" : `${mode === "no" ? "!" : ""}${channel || "ANY"}`) as NotifyFilters["via"];
 
 /** Criteriul „canal + perioadă" din filtre (null = inactiv). Perioada fără canal înseamnă „orice canal". */
-export type NotifyCriterion = { negate: boolean; channel: "EMAIL" | "SMS" | "CALL" | "PDF" | null; from: string; to: string };
+export type NotifyCriterion = { negate: boolean; channel: "EMAIL" | "SMS" | "WHATSAPP" | "CALL" | "PDF" | null; from: string; to: string };
 export function notifyCriterion(f: Pick<NotifyFilters, "via" | "notifiedFrom" | "notifiedTo">): NotifyCriterion | null {
   if (!f.via && !f.notifiedFrom && !f.notifiedTo) return null;
   const via = f.via || "ANY";
   const negate = via.startsWith("!");
   const ch = negate ? via.slice(1) : via;
-  return { negate, channel: ch === "ANY" ? null : (ch as "EMAIL" | "SMS" | "CALL" | "PDF"), from: f.notifiedFrom, to: f.notifiedTo };
+  return { negate, channel: ch === "ANY" ? null : (ch as "EMAIL" | "SMS" | "WHATSAPP" | "CALL" | "PDF"), from: f.notifiedFrom, to: f.notifiedTo };
 }
 /** Cheie stabilă pentru memorarea mulțimii de plătitori (nu depinde de „!"): aceeași mulțime pentru „notificați" și „nenotificați". */
 export const notifyCriterionKey = (c: NotifyCriterion) => `${c.channel ?? "ANY"}|${c.from}|${c.to}`;
@@ -206,7 +208,7 @@ export function sanitizeFilters(src: Source): NotifyFilters {
     contact: ONE_OF(get(src, "contact"), ["email", "phone", "both", "any", "none", "noemail", "nophone"] as const),
     kind: ONE_OF(get(src, "kind"), ["person", "company"] as const),
     notified: ONE_OF(get(src, "notified"), ["never", "7d", "30d", "not7d", "not30d"] as const),
-    via: ONE_OF(get(src, "via"), ["ANY", "EMAIL", "SMS", "CALL", "PDF", "!ANY", "!EMAIL", "!SMS", "!CALL", "!PDF"] as const),
+    via: ONE_OF(get(src, "via"), ["ANY", "EMAIL", "SMS", "WHATSAPP", "CALL", "PDF", "!ANY", "!EMAIL", "!SMS", "!WHATSAPP", "!CALL", "!PDF"] as const),
     notifiedFrom,
     notifiedTo,
     installedFrom: /^\d{4}-\d{2}-\d{2}$/.test(installedFrom) ? installedFrom : "",
@@ -470,6 +472,8 @@ export const NOTIFY_PDF_PART_SIZE = 500;
 export const NOTIFY_MAX_SUBJECT = 200;
 export const NOTIFY_MAX_EMAIL_BODY = 5_000;
 export const NOTIFY_MAX_SMS_BODY = 1_000;
+/** Mesajul WhatsApp (aceeași limită ca pe pagina WhatsApp). */
+export const NOTIFY_MAX_WA_BODY = 1_000;
 
 /** Notificat în ultimele 7 zile? (marcajul verde din coloana „Ultima notificare" — evită trimiterea dublă). */
 export function notifiedRecently(d: string | Date | null): boolean {
@@ -478,7 +482,7 @@ export function notifiedRecently(d: string | Date | null): boolean {
 
 // ── Șabloane salvate ───────────────────────────────────────────────────────────────────────────
 
-export type PayerTemplate = { id: string; name: string; subject: string; email: string; sms: string; call: string; voice: string; /** foaia PDF: titlul și textul (gol = pornește din subiect / email) */ pdfTitle?: string; pdf?: string };
+export type PayerTemplate = { id: string; name: string; subject: string; email: string; sms: string; /** mesajul WhatsApp (lipsă = se folosește textul SMS) */ wa?: string; call: string; voice: string; /** foaia PDF: titlul și textul (gol = pornește din subiect / email) */ pdfTitle?: string; pdf?: string };
 export type PayerTemplateDraft = Omit<PayerTemplate, "id">;
 export const NOTIFY_MAX_TEMPLATE_NAME = 60;
 export const NOTIFY_MAX_TEMPLATES = 100;

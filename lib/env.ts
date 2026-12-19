@@ -67,6 +67,19 @@ export const env = {
   },
 
   cronSecret: optional("CRON_SECRET"),
+  // WhatsApp prin WAHA (https://waha.devlike.pro), pornit pe același server (deploy/waha): adresa lui, cheia API (antet X-Api-Key) și numele sesiunii.
+  // Mesajele pleacă dintr-o coadă, cu pauză între ele (pauza minimă / maximă în secunde) și un plafon pe zi: WhatsApp blochează numerele care trimit în rafală.
+  whatsapp: {
+    url: optional("WAHA_URL", "http://127.0.0.1:3001").replace(/\/+$/, ""),
+    apiKey: optional("WAHA_API_KEY"),
+    session: optional("WAHA_SESSION", "default"),
+    minDelay: Math.max(1, int("WAHA_MIN_DELAY_SECONDS", 8)),
+    maxDelay: Math.max(1, int("WAHA_MAX_DELAY_SECONDS", 20)),
+    dailyLimit: Math.max(1, int("WAHA_DAILY_LIMIT", 200)),
+    get enabled() {
+      return Boolean(process.env.WAHA_URL || process.env.WAHA_API_KEY);
+    },
+  },
   // Contoarele LoRaWAN: adresa serverului de noduri și codul de acces (antet `token`). Fără LORAWAN_TOKEN extragerea nu pornește.
   lorawan: { url: optional("LORAWAN_URL", "https://node.dns.accahul.md/tocrm"), token: optional("LORAWAN_TOKEN") },
   // Trimiterea citirilor către 1C (butonul „Trimite către 1C” din Citiri teren): adresa serviciului și codul de acces (antet `token`). Fără ONEC_READINGS_TOKEN trimiterea nu pornește.

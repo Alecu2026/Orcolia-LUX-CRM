@@ -85,7 +85,7 @@ export const SECTION_B: ManualSection[] = [
         path: "/notificari-platitori",
         who: "Cine are dreptul „Notificări” (trimitere)",
         blocks: [
-          p("Aici trimiți mesaje către mulți oameni deodată: o reamintire de plată, un anunț de avarie, un aviz. Mesajul poate pleca prin email, SMS, apel telefonic automat sau ca document tipărit (PDF). În mesaj, aplicația completează singură numele, suma, factura pentru fiecare om."),
+          p("Aici trimiți mesaje către mulți oameni deodată: o reamintire de plată, un anunț de avarie, un aviz. Mesajul poate pleca prin email, SMS, WhatsApp, apel telefonic automat sau ca document tipărit (PDF). În mesaj, aplicația completează singură numele, suma, factura pentru fiecare om."),
           p("Pagina are patru file, sus: Plătitori, Clienți, Programate și Jurnal notificări."),
 ...gated("payers.notify",
           steps(
@@ -94,7 +94,7 @@ export const SECTION_B: ManualSection[] = [
               "În fila „Plătitori” alege cui trimiți: pune filtre (de exemplu „Cu datorie”, „Datorie pe vechime”, „Fără factură 3 luni la rând”).",
               "Bifează oamenii din dreptul numelor, sau apasă „Selectează toți cei N din filtru”.",
               "Apasă „Trimite notificare”. Se deschide fereastra de mesaj.",
-              "Alege canalele: Email, SMS, Apel sau PDF tipărit. Un canal e gri dacă nu ai selectat oameni cu email sau telefon valid, sau dacă serverul nu îl are pornit.",
+              "Alege canalele: Email, SMS, WhatsApp, Apel sau PDF tipărit. Un canal e gri dacă nu ai selectat oameni cu email sau telefon valid, sau dacă serverul nu îl are pornit.",
               "Scrie mesajul sau alege un șablon (butoanele de sus). Cu butoanele cu variabile ({nume}, {suma}, {factura}, {scadenta}, {adresa}, {link}, {datorie_expirata}, {data}) îl faci personal pentru fiecare.",
               "Vezi previzualizarea: așa îl vede primul om din listă.",
               "Apasă „Continuă”, citește rezumatul și confirmă. Aplicația trimite și arată cât a mers: trimise, eșuate, sărite (de exemplu fără email).",
@@ -102,6 +102,7 @@ export const SECTION_B: ManualSection[] = [
           ),
           shot("notif-pl-lista", "Meniul din stânga → Notificări. Fă screenshot la pagină, cu filele de sus (Plătitori, Clienți, Programate, Jurnal) și tabelul cu bife.", "Pagina Notificări plătitori."),
           shot("notif-pl-mesaj", "În Notificări, bifează 2–3 oameni de test și apasă „Trimite notificare”. Fă screenshot la fereastra de mesaj (canale, șabloane, mesaj, previzualizare).", "Fereastra de scriere a notificării."),
+          ...gated("whatsapp.send", p("WhatsApp: canalul apare activ doar dacă ai dreptul „WhatsApp – Trimitere” și contul WhatsApp e conectat (pagina WhatsApp). Mesajele nu pleacă toate deodată: intră într-o coadă și pleacă pe rând, cu pauze, ca numărul să nu fie blocat de WhatsApp; la o campanie mare durează. Rezultatul fiecărui mesaj (trimis sau eșuat) apare în fila „Jurnal notificări”, iar „Ultima notificare” se completează abia după ce mesajul a plecat. Textul WhatsApp poate fi diferit de SMS și se salvează și în șabloane.")),
           warn("Un SMS costă bani și un apel durează. Verifică de două ori înainte de a trimite la mii de oameni. La rezumat vezi exact câte mesaje pleacă."),
           steps(
             [

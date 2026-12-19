@@ -1,0 +1,20 @@
+# WAHA (WhatsApp HTTP API, https://waha.devlike.pro) pentru CRM. Pornește cu:  bash deploy/waha/install.sh
+# Ascultă DOAR pe 127.0.0.1 (nu se vede din rețea / internet): CRM-ul îi vorbește de pe același server, cu cheia din WAHA_API_KEY.
+# Motorul NOWEB e cel mai ușor (fără Chromium). Sesiunea (autentificarea WhatsApp) stă în ./sessions: la repornire nu mai scanezi codul QR.
+services:
+  waha:
+    image: devlikeapro/waha:noweb
+    # nume și port schimbabile (WAHA_CONTAINER, WAHA_PORT), ca pe același server să poată rula mai multe WAHA, câte unul pentru fiecare CRM
+    container_name: ${WAHA_CONTAINER:-waha}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${WAHA_PORT:-3001}:3000"
+    environment:
+      WAHA_API_KEY: ${WAHA_API_KEY:?lipsește WAHA_API_KEY}
+      WHATSAPP_DEFAULT_ENGINE: NOWEB
+      # după repornirea serverului, sesiunea pornește singură
+      WHATSAPP_RESTART_ALL_SESSIONS: "True"
+      WAHA_DASHBOARD_ENABLED: "False"
+      WHATSAPP_SWAGGER_ENABLED: "False"
+    volumes:
+      - ./sessions:/app/.sessions

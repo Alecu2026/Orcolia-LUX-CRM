@@ -15,6 +15,10 @@ export function register() {
   if ((process.env.INTEGRATION_TOKEN ?? "").trim().length >= 24 && process.env.DATABASE_URL) {
     import("./lib/services/integration").then((m) => m.startIntegrationWorker()).catch((e) => console.error("[startup] integrarea:", e));
   }
+  // WHATSAPP (WAHA): coada de mesaje se trimite din procesul principal, unul câte unul, cu pauze (lib/services/whatsapp.ts). Pornește doar cu WAHA_URL / WAHA_API_KEY în .env.
+  if (process.env.WAHA_URL || process.env.WAHA_API_KEY) {
+    import("./lib/services/whatsapp").then((m) => m.startWhatsappWorker()).catch((e) => console.error("[startup] WhatsApp:", e));
+  }
   setTimeout(() => {
     import("./lib/services/apa-canal-due")
       .then((m) => m.normalizeApaCanalDueDates())

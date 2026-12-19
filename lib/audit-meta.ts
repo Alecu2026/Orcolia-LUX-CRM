@@ -14,6 +14,7 @@ export const AUDIT_MODULES = [
   "Meters",
   "Integrations",
   "Devices",
+  "Whatsapp",
 ] as const;
 export type AuditModuleName = (typeof AUDIT_MODULES)[number];
 
@@ -31,6 +32,7 @@ export const MODULE_LABELS: Record<string, string> = {
   Meters: "Contoare",
   Integrations: "Integrări",
   Devices: "Device-uri",
+  Whatsapp: "WhatsApp",
 };
 
 export const ACTION_LABELS: Record<string, string> = {
@@ -103,6 +105,11 @@ export const ACTION_LABELS: Record<string, string> = {
   "settings.auto_notify": "Notificări automate către clienți",
   "notifications.settings_change": "Setări notificări",
   "payer.notify": "Notificare plătitori (email/SMS)",
+  "whatsapp.connect": "Sesiune WhatsApp pornită",
+  "whatsapp.stop": "Sesiune WhatsApp oprită",
+  "whatsapp.logout": "Cont WhatsApp deconectat",
+  "whatsapp.queue": "Mesaje WhatsApp puse în coadă",
+  "whatsapp.cancel": "Coada WhatsApp anulată",
   "user.update_profile": "Editare profil propriu",
   "user.password_change": "Schimbare parolă",
   "auth.password_reset": "Resetare parolă",
@@ -185,6 +192,11 @@ const SHORT_LABELS: Record<string, string> = {
   "settings.auto_notify": "Notificări automate modificate",
   "notifications.settings_change": "Setări notificări",
   "payer.notify": "Notificare plătitori",
+  "whatsapp.connect": "Sesiune WhatsApp pornită",
+  "whatsapp.stop": "Sesiune WhatsApp oprită",
+  "whatsapp.logout": "Cont WhatsApp deconectat",
+  "whatsapp.queue": "Mesaje WhatsApp puse în coadă",
+  "whatsapp.cancel": "Coada WhatsApp anulată",
   "user.update_profile": "Profil editat",
   "user.password_change": "Parolă schimbată",
   "auth.password_reset": "Parolă resetată",

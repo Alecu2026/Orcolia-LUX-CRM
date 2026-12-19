@@ -15,6 +15,7 @@
     clients: "Clienți",
     payers: "Plătitori",
     payerNotify: "Notificări",
+    whatsapp: "WhatsApp",
     meters: "Contoare",
     fieldReadings: "Citiri teren",
     meterIssues: "Nereguli contoare",

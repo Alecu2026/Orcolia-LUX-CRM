@@ -24,6 +24,7 @@ export default function ClientNotifyManager({
   emailEnabled,
   smsEnabled,
   callEnabled,
+  waEnabled = false,
   userEmail,
 }: {
   initialTemplates: PayerTemplate[];
@@ -31,6 +32,7 @@ export default function ClientNotifyManager({
   emailEnabled: boolean;
   smsEnabled: boolean;
   callEnabled: boolean;
+  waEnabled?: boolean;
   userEmail: string;
 }) {
   const t = useT();
@@ -239,6 +241,7 @@ export default function ClientNotifyManager({
           emailEnabled={emailEnabled}
           smsEnabled={smsEnabled}
           callEnabled={callEnabled}
+          waEnabled={waEnabled}
           userEmail={userEmail}
           templates={templates}
           onSaveTemplate={createTemplate}

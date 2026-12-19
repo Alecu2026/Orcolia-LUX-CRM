@@ -20,6 +20,7 @@ import {
 } from "@/lib/services/payer-notify-send";
 import { sendSms } from "@/lib/sms";
 import { sendCall } from "@/lib/call-gateway";
+import { queueRendered } from "@/lib/services/whatsapp";
 import { listMatchingPayerContacts } from "@/lib/queries/payers";
 import { filtersToListOptsAsync } from "@/lib/queries/payer-notify";
 import {
@@ -86,6 +87,7 @@ export async function sendPayerNotificationsChunkAction(input: SendChunkInput): 
   const auth = await requireSender();
   if (!auth.ok) return { ok: false, error: auth.error };
   const { user } = auth;
+  if (input?.wa?.enabled && !can(user, "whatsapp.send")) return { ok: false, error: "Fără permisiune de a trimite pe WhatsApp." };
   return deliverNotificationChunk({ id: user.id, name: user.name, role: user.role, isSuperAdmin: user.isSuperAdmin }, input);
 }
 
@@ -98,6 +100,7 @@ export async function sendTestNotificationAction(input: {
   email: { enabled: boolean; subject: string; body: string };
   sms: { enabled: boolean; body: string; ascii: boolean };
   call?: { enabled: boolean; body: string; voice: string };
+  wa?: { enabled: boolean; body: string };
   testPhone: string;
 }): Promise<TestResult> {
   const auth = await requireSender();
@@ -107,7 +110,8 @@ export async function sendTestNotificationAction(input: {
     return { ok: false, error: "Prea multe teste — încearcă din nou peste câteva minute." };
   }
   const callIn = input.call ?? { enabled: false, body: "", voice: "" };
-  const msgError = validateMessage({ email: input.email, sms: input.sms, call: callIn });
+  if (input.wa?.enabled && !can(user, "whatsapp.send")) return { ok: false, error: "Fără permisiune de a trimite pe WhatsApp." };
+  const msgError = validateMessage({ email: input.email, sms: input.sms, call: callIn, wa: input.wa });
   if (msgError) return { ok: false, error: msgError };
 
   const sample = buildVars({
@@ -147,6 +151,12 @@ export async function sendTestNotificationAction(input: {
       if (!phone) return { ok: false, error: "Introdu un număr de telefon valid pentru testul de apel (ex. 069123456)." };
       const sent = await sendCall(phone, renderTemplate(callIn.body, sample));
       done.push(`apel către ${phone} (trimis la gateway, id ${sent.id}; răspuns: ${sent.reply || "—"})`);
+    }
+    if (input.wa?.enabled) {
+      const phone = normalizePhone(input.testPhone);
+      if (!phone) return { ok: false, error: "Introdu un număr de telefon valid pentru testul WhatsApp (ex. 069123456)." };
+      await queueRendered(user, `test-${Date.now().toString(36)}`, "test", [{ to: phone, toName: null, clientId: null, body: `[TEST] ${renderTemplate(input.wa.body, sample)}` }]);
+      done.push(`WhatsApp către ${phone} (în coada WhatsApp, pleacă în câteva secunde)`);
     }
   } catch (e) {
     return { ok: false, error: `Testul a eșuat${done.length ? ` (trimis deja: ${done.join(", ")})` : ""}: ${errText(e)}` };

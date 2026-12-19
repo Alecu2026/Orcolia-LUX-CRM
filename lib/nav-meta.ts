@@ -17,6 +17,7 @@ export const NAV_META: NavMeta[] = [
   { href: "/clients", labelKey: "clients", perm: "clients.view" },
   { href: "/platitori", labelKey: "payers", perm: "payers.view" },
   { href: "/notificari-platitori", labelKey: "payerNotify", perm: "payers.view" },
+  { href: "/whatsapp", labelKey: "whatsapp", perm: "whatsapp.view" },
   { href: "/contoare", labelKey: "meters", perm: "payers.view" },
   { href: "/contoare/citiri", labelKey: "fieldReadings", perm: "meters.read" },
   { href: "/contoare/nereguli", labelKey: "meterIssues", perm: "meterIssues.view" },

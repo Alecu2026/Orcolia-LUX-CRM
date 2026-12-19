@@ -17,6 +17,7 @@ const ru: Messages = {
     clients: "Клиенты",
     payers: "Плательщики",
     payerNotify: "Уведомления",
+    whatsapp: "WhatsApp",
     meters: "Счётчики",
     fieldReadings: "Показания с выезда",
     meterIssues: "Неисправности счётчиков",

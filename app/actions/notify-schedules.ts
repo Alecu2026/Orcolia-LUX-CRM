@@ -52,6 +52,7 @@ export async function createNotifyScheduleAction(input: CreateScheduleInput): Pr
   const auth = await requireNotifier();
   if (!auth.ok) return auth;
   const u = auth.user;
+  if ((input?.message as { wa?: { enabled?: boolean } } | null)?.wa?.enabled && !can(u, "whatsapp.send")) return { ok: false, error: "Fără permisiune de a trimite pe WhatsApp." };
   return createSchedule({ id: u.id, name: u.name, role: u.role, isSuperAdmin: u.isSuperAdmin }, input);
 }
 

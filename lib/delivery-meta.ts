@@ -1,11 +1,11 @@
 // Constante și funcții partajate pentru Jurnalul notificărilor (folosite și pe server, și în browser).
 
-export const DELIVERY_CHANNELS = ["EMAIL", "SMS", "CALL", "TELEGRAM", "PUSH", "INAPP"] as const;
+export const DELIVERY_CHANNELS = ["EMAIL", "SMS", "WHATSAPP", "CALL", "TELEGRAM", "PUSH", "INAPP"] as const;
 /** Canalele jurnalului „Notificări plătitori”. */
-export const PAYER_CHANNELS = ["EMAIL", "SMS", "CALL", "PDF"] as const;
+export const PAYER_CHANNELS = ["EMAIL", "SMS", "WHATSAPP", "CALL", "PDF"] as const;
 export type DeliveryChannelKey = (typeof DELIVERY_CHANNELS)[number];
-export const CHANNEL_LABEL: Record<string, string> = { EMAIL: "Email", SMS: "SMS", CALL: "Apel vocal", TELEGRAM: "Telegram", PUSH: "Push", INAPP: "În aplicație", PDF: "PDF (tipărit)" };
-export const CHANNEL_ICON: Record<string, string> = { EMAIL: "✉️", SMS: "💬", CALL: "📞", TELEGRAM: "✈️", PUSH: "🔔", INAPP: "📥", PDF: "📄" };
+export const CHANNEL_LABEL: Record<string, string> = { EMAIL: "Email", SMS: "SMS", WHATSAPP: "WhatsApp", CALL: "Apel vocal", TELEGRAM: "Telegram", PUSH: "Push", INAPP: "În aplicație", PDF: "PDF (tipărit)" };
+export const CHANNEL_ICON: Record<string, string> = { EMAIL: "✉️", SMS: "💬", WHATSAPP: "🟢", CALL: "📞", TELEGRAM: "✈️", PUSH: "🔔", INAPP: "📥", PDF: "📄" };
 
 export const DELIVERY_STATUSES = ["SENT", "FAILED", "SKIPPED"] as const;
 export const STATUS_LABEL: Record<string, string> = { SENT: "Trimis", FAILED: "Eșuat", SKIPPED: "Omis" };
@@ -17,6 +17,7 @@ export const STATUS_CLS: Record<string, string> = {
 export const CHANNEL_CLS: Record<string, string> = {
   EMAIL: "bg-sky-100 text-sky-800",
   SMS: "bg-amber-100 text-amber-800",
+  WHATSAPP: "bg-green-100 text-green-800",
   CALL: "bg-emerald-100 text-emerald-800",
   TELEGRAM: "bg-cyan-100 text-cyan-800",
   PUSH: "bg-purple-100 text-purple-700",
@@ -34,6 +35,7 @@ export const KIND_LABEL: Record<string, string> = {
   "reading.confirm": "Confirmare citire contor din portal (email către client)",
   "appointment.reminder": "Reamintire programare",
   "payer.campaign": "Notificare plătitori",
+  "whatsapp.message": "Mesaj WhatsApp",
   "payer.test": "Test notificare plătitori",
   "ticket.message": "Mesaj tichet către client",
   "ticket.resolved": "Cerere rezolvată (email către client)",

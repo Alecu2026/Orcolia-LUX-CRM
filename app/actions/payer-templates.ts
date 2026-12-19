@@ -8,6 +8,7 @@ import {
   NOTIFY_MAX_CALL_BODY,
   NOTIFY_MAX_EMAIL_BODY,
   NOTIFY_MAX_SMS_BODY,
+  NOTIFY_MAX_WA_BODY,
   NOTIFY_VOICES,
   NOTIFY_MAX_SUBJECT,
   NOTIFY_MAX_TEMPLATES,
@@ -35,6 +36,7 @@ function clean(input: PayerTemplateDraft): { data: PayerTemplateDraft } | { erro
     subject: str(input?.subject).replace(/[\r\n]+/g, " ").trim(),
     email: str(input?.email),
     sms: str(input?.sms),
+    wa: str(input?.wa),
     call: str(input?.call),
     voice: NOTIFY_VOICES.some((v) => v.id === input?.voice) ? str(input?.voice) : "",
     // titlul foii poate avea 2 rânduri (fiecare e centrat în document)
@@ -46,16 +48,17 @@ function clean(input: PayerTemplateDraft): { data: PayerTemplateDraft } | { erro
   if (data.subject.length > NOTIFY_MAX_SUBJECT) return { error: "Subiectul e prea lung." };
   if (data.email.length > NOTIFY_MAX_EMAIL_BODY) return { error: "Mesajul emailului e prea lung." };
   if (data.sms.length > NOTIFY_MAX_SMS_BODY) return { error: "Mesajul SMS e prea lung." };
+  if (data.wa.length > NOTIFY_MAX_WA_BODY) return { error: `Mesajul WhatsApp depășește ${NOTIFY_MAX_WA_BODY} de caractere.` };
   if (data.call.length > NOTIFY_MAX_CALL_BODY) return { error: `Mesajul apelului depășește ${NOTIFY_MAX_CALL_BODY} de caractere.` };
   if (data.pdfTitle.length > NOTIFY_MAX_SUBJECT) return { error: "Titlul foii e prea lung." };
   if (data.pdf.length > NOTIFY_MAX_EMAIL_BODY) return { error: "Textul foii e prea lung." };
-  if (!data.email.trim() && !data.sms.trim() && !data.call.trim() && !data.pdf.trim()) return { error: "Scrie măcar un mesaj: email, SMS, apel sau foaie PDF." };
+  if (!data.email.trim() && !data.sms.trim() && !data.wa.trim() && !data.call.trim() && !data.pdf.trim()) return { error: "Scrie măcar un mesaj: email, SMS, WhatsApp, apel sau foaie PDF." };
   return { data };
 }
 
-const SELECT = { id: true, name: true, subject: true, email: true, sms: true, call: true, voice: true, pdfTitle: true, pdf: true } as const;
-type Row = { id: string; name: string; subject: string; email: string; sms: string; call: string | null; voice: string | null; pdfTitle: string | null; pdf: string | null };
-const toTemplate = (r: Row): PayerTemplate => ({ ...r, call: r.call ?? "", voice: r.voice ?? "", pdfTitle: r.pdfTitle ?? "", pdf: r.pdf ?? "" });
+const SELECT = { id: true, name: true, subject: true, email: true, sms: true, wa: true, call: true, voice: true, pdfTitle: true, pdf: true } as const;
+type Row = { id: string; name: string; subject: string; email: string; sms: string; wa: string | null; call: string | null; voice: string | null; pdfTitle: string | null; pdf: string | null };
+const toTemplate = (r: Row): PayerTemplate => ({ ...r, wa: r.wa ?? "", call: r.call ?? "", voice: r.voice ?? "", pdfTitle: r.pdfTitle ?? "", pdf: r.pdf ?? "" });
 
 export async function createPayerTemplateAction(input: PayerTemplateDraft): Promise<TemplateResult> {
   const g = await guard();
