@@ -1,4 +1,5 @@
 import "server-only";
+import { createHmac } from "node:crypto";
 import { env } from "./env";
 
 // Clientul pentru WAHA (WhatsApp HTTP API): https://waha.devlike.pro. Toate cererile pleacă de pe server cu antetul X-Api-Key: cheia nu ajunge niciodată în browser.
@@ -29,7 +30,7 @@ async function call(path: string, init: { method?: string; body?: unknown; accep
     });
   } catch (e) {
     const code = (e as { cause?: { code?: string } }).cause?.code;
-    throw new WahaError(code === "ECONNREFUSED" ? "WAHA nu pornește pe server (conexiune refuzată)." : e instanceof Error && e.name === "TimeoutError" ? "WAHA nu a răspuns la timp." : "Nu mă pot conecta la WAHA.", "network");
+    throw new WahaError(code === "ECONNREFUSED" ? "Serviciul WhatsApp nu pornește pe server (conexiune refuzată)." : e instanceof Error && e.name === "TimeoutError" ? "Serviciul WhatsApp nu a răspuns la timp." : "Nu mă pot conecta la serviciul WhatsApp.", "network");
   }
 }
 
@@ -43,10 +44,10 @@ async function failure(res: Response): Promise<WahaError> {
   } catch {
     detail = text.replace(/\s+/g, " ").slice(0, 160);
   }
-  if (res.status === 401 || res.status === 403) return new WahaError("WAHA a refuzat cheia API (WAHA_API_KEY nu e aceeași cu cea din WAHA).", "api", res.status);
+  if (res.status === 401 || res.status === 403) return new WahaError("Serviciul WhatsApp a refuzat cheia de acces (verifică setările de pe server).", "api", res.status);
   // 463 = „Reachout Timelock”, 475 = „Message Capping”: limitări puse de WhatsApp contului
   if (/\b(463|475)\b/.test(detail) || /timelock|capping/i.test(detail)) return new WahaError(`WhatsApp a limitat temporar contul: ${detail || res.status}`, "limit", res.status);
-  return new WahaError(`WAHA: ${detail || `eroare ${res.status}`}`, "api", res.status);
+  return new WahaError(`Serviciul WhatsApp: ${detail || `eroare ${res.status}`}`, "api", res.status);
 }
 
 const enc = encodeURIComponent;
@@ -70,7 +71,7 @@ export async function getSession(): Promise<WahaSession> {
     if (!res.ok) throw await failure(res);
     return shape((await res.json()) as RawSession);
   } catch (e) {
-    return { state: "UNREACHABLE", me: null, engine: null, error: e instanceof Error ? e.message : "WAHA nu răspunde." };
+    return { state: "UNREACHABLE", me: null, engine: null, error: e instanceof Error ? e.message : "Serviciul WhatsApp nu răspunde." };
   }
 }
 
@@ -81,7 +82,7 @@ async function ok(res: Response): Promise<void> {
 /** Pornește sesiunea (o creează dacă nu există): după câteva secunde ajunge la SCAN_QR_CODE și apare codul QR. */
 export async function startSession(): Promise<void> {
   const now = await getSession();
-  if (now.state === "UNREACHABLE") throw new WahaError(now.error ?? "WAHA nu răspunde.", "network");
+  if (now.state === "UNREACHABLE") throw new WahaError(now.error ?? "Serviciul WhatsApp nu răspunde.", "network");
   if (now.state === "WORKING" || now.state === "STARTING" || now.state === "SCAN_QR_CODE") return;
   if (now.state === "NOT_CREATED") return ok(await call("/api/sessions", { body: { name: env.whatsapp.session, start: true } }));
   return ok(await call(`/api/sessions/${session()}/start`, { method: "POST", body: {} }));
@@ -116,7 +117,7 @@ export async function requestPairingCode(phone: string): Promise<string> {
   const res = await call(`/api/${session()}/auth/request-code`, { body: { phoneNumber: phone.replace(/\D/g, "") } });
   if (!res.ok) throw await failure(res);
   const j = (await res.json()) as { code?: string };
-  if (!j.code) throw new WahaError("WAHA nu a dat niciun cod.", "api");
+  if (!j.code) throw new WahaError("Serviciul WhatsApp nu a dat niciun cod.", "api");
   return j.code;
 }
 
@@ -140,4 +141,55 @@ export async function sendText(chatId: string, text: string): Promise<string | n
   if (!res.ok) throw await failure(res);
   const j = (await res.json().catch(() => ({}))) as { id?: string | { _serialized?: string; id?: string } };
   return typeof j.id === "string" ? j.id : (j.id?._serialized ?? j.id?.id ?? null);
+}
+
+// ── primirea mesajelor: WAHA trimite fiecare mesaj (primit sau trimis) și confirmările de citire la /api/whatsapp/webhook ──
+
+/** Codul din antetul webhook-ului: se deduce din cheia API, deci nu mai e nimic de pus în .env. */
+export const webhookSecret = (): string => createHmac("sha256", env.whatsapp.apiKey || "fara-cheie").update("crm-whatsapp-webhook").digest("hex");
+export const webhookUrl = (): string => env.whatsapp.webhookUrl || `${env.appUrl.replace(/\/+$/, "")}/api/whatsapp/webhook`;
+export const WEBHOOK_HEADER = "X-Crm-Webhook";
+
+type RawHook = { url?: string; events?: string[]; customHeaders?: { name: string; value: string }[] | null };
+type RawConfig = { webhooks?: RawHook[] | null; [k: string]: unknown };
+
+async function sessionConfig(): Promise<RawConfig | null> {
+  const res = await call(`/api/sessions/${session()}`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw await failure(res);
+  return (((await res.json()) as { config?: RawConfig | null }).config ?? {}) as RawConfig;
+}
+
+/** Ce primește CRM-ul acum de la WAHA: mesajele (răspunsurile) și confirmările (ajuns / citit). */
+export async function webhookState(): Promise<{ messages: boolean; acks: boolean; url: string }> {
+  const url = webhookUrl();
+  try {
+    const hook = (await sessionConfig())?.webhooks?.find((h) => h.url === url);
+    return { messages: !!hook?.events?.includes("message.any"), acks: !!hook?.events?.includes("message.ack"), url };
+  } catch {
+    return { messages: false, acks: false, url };
+  }
+}
+
+/** Înregistrează webhook-ul în sesiune (păstrează restul setărilor). WAHA repornește sesiunea: contul rămâne conectat, fără cod QR nou. */
+export async function enableWebhook(): Promise<void> {
+  const cfg = await sessionConfig();
+  if (!cfg) throw new WahaError("Sesiunea WhatsApp nu există încă: conectează întâi contul.", "api", 404);
+  const url = webhookUrl();
+  const others = (cfg.webhooks ?? []).filter((h) => h.url !== url);
+  const hook = { url, events: ["message.any", "message.ack"], customHeaders: [{ name: WEBHOOK_HEADER, value: webhookSecret() }], retries: { policy: "constant", delaySeconds: 3, attempts: 5 } };
+  const res = await call(`/api/sessions/${session()}`, { method: "PUT", body: { name: env.whatsapp.session, config: { ...cfg, webhooks: [...others, hook] } } });
+  if (!res.ok) throw await failure(res);
+}
+
+/** Numele din agenda / profilul contactului; gol când WAHA nu-l știe. */
+export async function contactName(chatId: string): Promise<string | null> {
+  try {
+    const res = await call(`/api/contacts?contactId=${enc(chatId)}&session=${session()}`);
+    if (!res.ok) return null;
+    const j = (await res.json()) as { name?: string | null; pushname?: string | null; pushName?: string | null };
+    return (j.name || j.pushname || j.pushName || "").trim() || null;
+  } catch {
+    return null;
+  }
 }

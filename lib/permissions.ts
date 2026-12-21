@@ -67,6 +67,7 @@ export type PermissionKey =
   | "whatsapp.view"
   | "whatsapp.connect"
   | "whatsapp.send"
+  | "whatsapp.inbox"
   // Citiri lunare din teren (introducere index, locație, poză) — fără acces la datele plătitorilor
   | "meters.read"
   // Rute de citire, comparația planificat / citit pe cititor, nereguli ale contoarelor (administrare)
@@ -208,6 +209,7 @@ export const PERMISSION_GROUPS: {
       { key: "whatsapp.view", label: "Pagina WhatsApp: starea conexiunii, coada și istoricul mesajelor" },
       { key: "whatsapp.connect", label: "Conectare și deconectare cont WhatsApp" },
       { key: "whatsapp.send", label: "Trimitere mesaje WhatsApp (coadă), anulare și retrimitere" },
+      { key: "whatsapp.inbox", label: "Mesaje WhatsApp: citește conversațiile cu clienții și răspunde din CRM" },
     ],
   },
   {

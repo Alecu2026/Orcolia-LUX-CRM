@@ -9,6 +9,9 @@ import WhatsappIcon from "@/app/components/WhatsappIcon";
 import WhatsappConnect from "@/app/components/WhatsappConnect";
 import WhatsappSend from "@/app/components/WhatsappSend";
 import WhatsappMessages, { type WaMessageRow } from "@/app/components/WhatsappMessages";
+import WhatsappTabs from "@/app/components/WhatsappTabs";
+import WhatsappHookCard from "@/app/components/WhatsappHookCard";
+import { webhookState } from "@/lib/waha";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +27,8 @@ export default async function WhatsappPage() {
     whatsappStatus(),
     prisma.whatsappMessage.findMany({ orderBy: { createdAt: "desc" }, take: HISTORY }),
   ]);
+  // „Primirea mesajelor” (webhook): se verifică doar cu contul conectat
+  const hook = status.configured && status.state === "WORKING" ? await webhookState() : null;
   const rows: WaMessageRow[] = list.map((m) => {
     const at = m.sentAt ?? m.createdAt;
     return { id: m.id, status: m.status, to: m.to, toName: m.toName, body: m.body, error: m.error, when: `${formatDate(at, DEFAULT_TZ)} ${formatTime(at, DEFAULT_TZ)}`, userName: m.userName };
@@ -39,6 +44,7 @@ export default async function WhatsappPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
+      <WhatsappTabs user={user} active="send" />
       <div className="flex items-center gap-3">
         <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#25D366] text-white" aria-hidden="true"><WhatsappIcon size={26} /></span>
         <div className="min-w-0">
@@ -55,6 +61,7 @@ export default async function WhatsappPage() {
       </div>
 
       <WhatsappConnect initial={status} canConnect={canConnect} />
+      {hook && <WhatsappHookCard messages={hook.messages} acks={hook.acks} url={hook.url} canConnect={canConnect} />}
       {canSend && <WhatsappSend connected={status.state === "WORKING"} avgSeconds={(env.whatsapp.minDelay + Math.max(env.whatsapp.minDelay, env.whatsapp.maxDelay)) / 2 + 3} limits={{ min: env.whatsapp.minDelay, max: Math.max(env.whatsapp.minDelay, env.whatsapp.maxDelay) }} />}
       <WhatsappMessages rows={rows} queued={stats.queued} canSend={canSend} />
       {list.length === HISTORY && <p className="px-1 text-xs text-ink-soft">{t("Se arată ultimele {n} mesaje. Jurnalul complet: Jurnal notificări.", { n: HISTORY })}</p>}

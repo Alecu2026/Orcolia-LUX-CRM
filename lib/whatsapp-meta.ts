@@ -10,7 +10,7 @@ export const STATE_LABEL: Record<WaState, string> = {
   SCAN_QR_CODE: "Așteaptă scanarea codului",
   WORKING: "Conectat",
   FAILED: "Eroare",
-  UNREACHABLE: "WAHA nu răspunde",
+  UNREACHABLE: "Serviciul WhatsApp nu răspunde",
 };
 
 export type WaStatus = {

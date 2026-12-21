@@ -8,6 +8,7 @@ import { withDeliveryMeta } from "../delivery-log";
 import { sendSms } from "../sms";
 import { sendCall } from "../call-gateway";
 import { queueRendered } from "./whatsapp";
+import { PLAIN_CLIENT_WHERE } from "../queries/clients";
 import { openIssuesByClient } from "./meter-issues";
 import { ISSUE_LABELS } from "../meter-issues";
 import {
@@ -73,7 +74,7 @@ export function validateMessage(input: Pick<SendChunkInput, "email" | "sms" | "c
   if (wa?.enabled) {
     if (!wa.body.trim()) return "Mesajul WhatsApp este gol.";
     if (wa.body.length > NOTIFY_MAX_WA_BODY) return `Mesajul WhatsApp depășește ${NOTIFY_MAX_WA_BODY} de caractere.`;
-    if (!env.whatsapp.enabled) return "WhatsApp nu este configurat (WAHA_URL / WAHA_API_KEY).";
+    if (!env.whatsapp.enabled) return "WhatsApp nu este configurat pe server.";
   }
   if (call?.enabled) {
     if (!call.body.trim()) return "Mesajul apelului este gol.";
@@ -134,7 +135,7 @@ export async function deliverNotificationChunk(user: Sender, input: SendChunkInp
       where: {
         id: { in: ids },
         ...(input.audience === "clients"
-          ? { NOT: [{ meterSeries: { not: null } }, { apaCanalContract: { not: null } }] }
+          ? PLAIN_CLIENT_WHERE
           : { OR: [{ meterSeries: { not: null } }, { apaCanalContract: { not: null } }] }),
       },
       select: { id: true, name: true, meterSeries: true, apaCanalContract: true, email: true, phone: true, consumAddress: true },

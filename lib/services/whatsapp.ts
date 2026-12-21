@@ -8,6 +8,8 @@ import { withDeliveryMeta, logDelivery } from "../delivery-log";
 import { phonesOf } from "../payer-notify";
 import { WahaError, checkNumber, getSession, sendText, typing } from "../waha";
 import { MAX_BODY, MAX_PER_BATCH } from "../whatsapp-limits";
+import { shortMsgId } from "../wa-campaigns";
+import { recordOutgoing } from "./wa-chat";
 
 /**
  * MESAJE WHATSAPP PRIN WAHA — o coadă, nu trimitere pe loc.
@@ -163,9 +165,12 @@ async function step(): Promise<number> {
     await sleep(between(1200, 3500));
     const providerId = await sendText(found.chatId, m.body);
     await typing(found.chatId, false);
-    await prisma.whatsappMessage.update({ where: { id: m.id }, data: { status: "SENT", sentAt: new Date(), providerId, error: null } });
+    // msgRef: id-ul scurt, cu care se potrivesc confirmările de citire și răspunsurile primite la webhook (vezi wa-chat.ts)
+    await prisma.whatsappMessage.update({ where: { id: m.id }, data: { status: "SENT", sentAt: new Date(), providerId, msgRef: providerId ? shortMsgId(providerId) || null : null, error: null } });
     await log("SENT", { providerId });
     await journal("SENT", null);
+    // apare și în conversația din „Mesaje”; o greșeală aici nu strică trimiterea
+    await recordOutgoing(found.chatId, providerId, m.body, m.toName, m.userName);
     return between(env.whatsapp.minDelay, Math.max(env.whatsapp.minDelay, env.whatsapp.maxDelay)) * 1000;
   } catch (e) {
     const err = e instanceof WahaError ? e : new WahaError(e instanceof Error ? e.message : "Eroare necunoscută.", "network");

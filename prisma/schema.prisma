@@ -1771,10 +1771,64 @@ model WhatsappMessage {
   userName   String?
   createdAt  DateTime  @default(now())
   sentAt     DateTime?
+  /// id-ul scurt al mesajului la WAHA (ultima parte din providerId): cu el se potrivesc confirmările de citire primite la webhook
+  msgRef      String?
+  /// confirmarea de la WhatsApp: 1 plecat, 2 ajuns la telefon, 3 citit, 4 ascultat; gol = nu știm (webhook neactivat)
+  ack         Int?
+  deliveredAt DateTime?
+  readAt      DateTime?
+  /// primul răspuns primit după mesaj și textul lui (din webhook)
+  repliedAt   DateTime?
+  replyBody   String?
+  /// a răspuns cu „stop” / „nu mai scrie”
+  optOut      Boolean?
 
   /// worker-ul ia primul mesaj din coadă
   @@index([status, createdAt])
   /// istoricul, cele mai noi primele
   @@index([createdAt])
   @@index([campaignId])
+  /// confirmările de citire
+  @@index([msgRef])
+  /// răspunsurile: mesajele trimise unui număr
+  @@index([to, sentAt])
+}
+
+/// Conversațiile WhatsApp (pagina „Mesaje”): una pe contact. WAHA trimite la webhook fiecare mesaj primit sau trimis; aici se ține lista și ultimul mesaj.
+model WaChat {
+  id         String    @id @default(auto()) @map("_id") @db.ObjectId
+  /// 37369123456@c.us (sau @lid, cum îl dă WhatsApp)
+  chatId     String    @unique
+  name       String?
+  /// +37369123456, când se cunoaște
+  phone      String?
+  lastBody   String?
+  lastAt     DateTime?
+  lastMsgId  String?
+  lastFromMe Boolean   @default(false)
+  /// mesaje primite și necitite în CRM
+  unread     Int       @default(0)
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@index([lastAt])
+}
+
+/// Un mesaj dintr-o conversație WhatsApp (primit sau trimis).
+model WaMsg {
+  id      String   @id @default(auto()) @map("_id") @db.ObjectId
+  /// id-ul scurt al mesajului (ultima parte din id-ul WAHA): unic, deci un mesaj nu se salvează de două ori
+  msgId   String   @unique
+  chatId  String
+  fromMe  Boolean  @default(false)
+  body    String
+  /// text | image | video | audio | file (pozele și fișierele apar doar ca marcaj)
+  kind    String   @default("text")
+  at      DateTime
+  /// confirmarea de la WhatsApp pentru mesajele trimise de noi: 1 plecat, 2 ajuns, 3 citit, 4 ascultat
+  ack     Int?
+  /// cine a trimis din CRM (lipsă = de pe telefon sau primit)
+  userName String?
+
+  @@index([chatId, at])
 }

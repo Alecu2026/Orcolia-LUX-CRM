@@ -71,15 +71,15 @@ export default function WhatsappConnect({ initial, canConnect }: { initial: WaSt
 
       {!status.configured && (
         <div className="rounded-xl border border-st-progress/40 bg-st-progress/10 p-3 text-sm" data-wa-unconfigured>
-          <p className="font-medium">{t("WAHA nu e instalat pe server.")}</p>
-          <p className="mt-1 text-ink-soft">{t("Pe server, în folderul aplicației, rulează o singură dată: bash deploy/waha/install.sh. Apoi reîncarcă pagina.")}</p>
+          <p className="font-medium">{t("Serviciul WhatsApp nu e instalat pe server.")}</p>
+          <p className="mt-1 text-ink-soft">{t("Cere administratorului serverului să instaleze serviciul WhatsApp, apoi reîncarcă pagina.")}</p>
         </div>
       )}
 
       {status.configured && state === "UNREACHABLE" && (
         <div className="rounded-xl border border-st-cancelled/40 bg-st-cancelled/10 p-3 text-sm" data-wa-unreachable>
-          <p className="font-medium">{t(status.error ?? "WAHA nu răspunde.")}</p>
-          <p className="mt-1 text-ink-soft">{t("Verifică pe server: docker ps (containerul „waha” trebuie să ruleze) și că WAHA_URL / WAHA_API_KEY din .env sunt cele corecte.")}</p>
+          <p className="font-medium">{t(status.error ?? "Serviciul WhatsApp nu răspunde.")}</p>
+          <p className="mt-1 text-ink-soft">{t("Verifică pe server dacă serviciul WhatsApp rulează și dacă setările lui din .env sunt corecte.")}</p>
         </div>
       )}
 

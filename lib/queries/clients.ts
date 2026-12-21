@@ -46,6 +46,12 @@ export const CRM_CLIENT_WHERE: Prisma.ClientWhereInput = {
   ],
 };
 
+/** Fără contract Apă-Canal (câmpul poate fi null SAU lipsă din document): împreună cu „fără serie de contor” înseamnă client obișnuit, nu plătitor. */
+export const NO_CONTRACT_WHERE: Prisma.ClientWhereInput = { OR: [{ apaCanalContract: null }, { apaCanalContract: { isSet: false } }] };
+
+/** Clientul obișnuit pentru notificări și căutări: lista „Clienți” fără cei care au contract. `{ not: null }` singur NU merge pe MongoDB când câmpul lipsește din document (cazul aproape tuturor clienților). */
+export const PLAIN_CLIENT_WHERE: Prisma.ClientWhereInput = { AND: [CRM_CLIENT_WHERE, NO_CONTRACT_WHERE] };
+
 /** Listare paginată + search (nume/telefon), select minimal. */
 export async function listClients(
   _userId: string,
@@ -125,7 +131,7 @@ export async function searchClients(_userId: string, q: string, limit = 8, kind?
   ];
   const and: object[] = [{ OR: textMatch }];
   if (kind === "payer") and.push({ OR: [{ meterSeries: { not: null } }, { apaCanalContract: { not: null } }] });
-  if (kind === "client") and.push({ NOT: [{ meterSeries: { not: null } }, { apaCanalContract: { not: null } }] });
+  if (kind === "client") and.push(PLAIN_CLIENT_WHERE);
   const rows = await prisma.client.findMany({
     where: { AND: and },
     select: { id: true, name: true, phone: true, meterSeries: true, apaCanalContract: true },

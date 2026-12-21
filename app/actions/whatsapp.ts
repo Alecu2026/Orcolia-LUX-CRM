@@ -10,7 +10,7 @@ import { logoutSession, requestPairingCode, startSession, stopSession, WahaError
 type Result = { ok: true } | { ok: false; error: string };
 const OBJECT_ID = /^[0-9a-f]{24}$/i;
 const fail = (e: unknown): { ok: false; error: string } => ({ ok: false, error: e instanceof WahaError || e instanceof Error ? e.message : "Eroare necunoscută." });
-const notReady = (): string | null => (env.whatsapp.enabled ? null : "WhatsApp nu e configurat pe server (lipsesc WAHA_URL și WAHA_API_KEY în .env).");
+const notReady = (): string | null => (env.whatsapp.enabled ? null : "WhatsApp nu e configurat pe server.");
 
 /** Pornește sesiunea: după câteva secunde apare codul QR. */
 export async function whatsappConnect(): Promise<Result> {

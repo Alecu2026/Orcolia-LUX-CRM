@@ -172,6 +172,8 @@ export default function PayerNotifyDialog({
   const resumeStage = useRef<"digital" | "pdf">("digital");
   const pdfUrls = useRef<string[]>([]);
   const campaignRef = useRef("");
+  // aceeași valoare ca în campaignRef, dar ca stare: linkul către statistica campaniei se afișează la randare
+  const [campaignId, setCampaignId] = useState("");
   const lastField = useRef<Field>("email");
   const subjectRef = useRef<HTMLInputElement>(null);
   const emailRef = useRef<HTMLTextAreaElement>(null);
@@ -403,6 +405,7 @@ export default function PayerNotifyDialog({
       campaignRef.current = typeof crypto !== "undefined" && "randomUUID" in crypto
         ? crypto.randomUUID()
         : `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+      setCampaignId(campaignRef.current);
     }
     stopRef.current = false;
     setStopped(false);
@@ -926,7 +929,10 @@ export default function PayerNotifyDialog({
               <div className="rounded-xl border border-[var(--color-line)] p-3 text-sm" data-wa-done>
                 <p className="font-semibold">🟢 {tr("{n} mesaje WhatsApp în coadă", { n: nf(waStats.sent) })}</p>
                 <p className="mt-1 text-xs text-ink-soft">{tr("Pleacă pe rând, cu pauze, ca numărul să nu fie blocat. Urmărește-le pe pagina WhatsApp; rezultatul fiecăruia apare în Jurnalul de notificări.")}</p>
-                <Link href="/whatsapp" className="tap mt-2 inline-flex h-9 cursor-pointer items-center rounded-lg border border-[var(--color-line)] px-4 text-xs font-semibold hover:bg-brand-soft">{tr("Deschide pagina WhatsApp →")}</Link>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Link href={`/whatsapp/campanii/${campaignId}`} className="tap inline-flex h-9 cursor-pointer items-center rounded-lg bg-brand px-4 text-xs font-semibold text-white hover:bg-brand-strong" data-wa-camp-link>{tr("Vezi cine a citit și cine a răspuns →")}</Link>
+                  <Link href="/whatsapp" className="tap inline-flex h-9 cursor-pointer items-center rounded-lg border border-[var(--color-line)] px-4 text-xs font-semibold hover:bg-brand-soft">{tr("Deschide pagina WhatsApp →")}</Link>
+                </div>
               </div>
             )}
 
