@@ -1782,6 +1782,8 @@ model WhatsappMessage {
   replyBody   String?
   /// a răspuns cu „stop” / „nu mai scrie”
   optOut      Boolean?
+  /// campaniile către conversații: destinatarul a mai vorbit cu noi (plafoane mai mari) sau e un contact nou
+  warm        Boolean?
 
   /// worker-ul ia primul mesaj din coadă
   @@index([status, createdAt])
@@ -1829,6 +1831,50 @@ model WaMsg {
   ack     Int?
   /// cine a trimis din CRM (lipsă = de pe telefon sau primit)
   userName String?
+  /// id-ul întreg la WhatsApp (true_373…@c.us_ABC): trebuie la editare și ștergere
+  fullId  String?
+  edited  Boolean  @default(false)
+  /// șters din CRM (și de la destinatar): nu se mai arată
+  deleted Boolean  @default(false)
+  /// tipul fișierului salvat în WaMedia (poză / video / vocal); gol = nu s-a putut salva, apare doar marcajul
+  mediaMime String?
 
   @@index([chatId, at])
+}
+
+/// Pozele, videoclipurile și mesajele vocale din conversații, copiate în CRM la sosire (WhatsApp le ține doar o vreme), în bucăți de câte 8 MB.
+model WaMedia {
+  id    String   @id @default(auto()) @map("_id") @db.ObjectId
+  msgId String
+  idx   Int      @default(0)
+  mime  String
+  data  Bytes
+  at    DateTime @default(now())
+
+  @@unique([msgId, idx])
+}
+
+/// Campaniile WhatsApp cu stare și ritm: trimise din „Campanie nouă” (către conversații) sau pornite din Notificări. Mesajele lor sunt în WhatsappMessage, legate prin `key` (= campaignId).
+/// O trimitere din Notificări nu are rând aici până nu e oprită temporar sau nu i se alege ritmul.
+model WaCampaign {
+  id            String    @id @default(auto()) @map("_id") @db.ObjectId
+  key           String    @unique
+  name          String
+  text          String
+  /// RUNNING | PAUSED | DONE | CANCELLED
+  status        String    @default("RUNNING")
+  total         Int       @default(0)
+  /// orele în care pleacă mesajele (ora firmei), ex. 9–20
+  windowStart   Int       @default(9)
+  windowEnd     Int       @default(20)
+  /// ritmul: prudent (implicit) | normal | rapid
+  pace          String?
+  createdById   String?   @db.ObjectId
+  createdByName String?
+  createdAt     DateTime  @default(now())
+  finishedAt    DateTime?
+  updatedAt     DateTime  @updatedAt
+
+  @@index([status])
+  @@index([createdAt])
 }

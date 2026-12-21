@@ -182,6 +182,18 @@ export async function enableWebhook(): Promise<void> {
   if (!res.ok) throw await failure(res);
 }
 
+/** Șterge un mesaj trimis de noi, pentru toți (id-ul întreg: true_373…@c.us_ABC). */
+export async function deleteMessage(chatId: string, messageId: string): Promise<void> {
+  const res = await call(`/api/${session()}/chats/${enc(chatId)}/messages/${enc(messageId)}`, { method: "DELETE" });
+  if (!res.ok) throw await failure(res);
+}
+
+/** Editează un mesaj text trimis de noi (WhatsApp permite doar în primele 15 minute). */
+export async function editMessage(chatId: string, messageId: string, text: string): Promise<void> {
+  const res = await call(`/api/${session()}/chats/${enc(chatId)}/messages/${enc(messageId)}`, { method: "PUT", body: { text, linkPreview: true } });
+  if (!res.ok) throw await failure(res);
+}
+
 /** Numele din agenda / profilul contactului; gol când WAHA nu-l știe. */
 export async function contactName(chatId: string): Promise<string | null> {
   try {

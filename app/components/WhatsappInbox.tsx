@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
-import { waReplyAction } from "@/app/actions/wa-inbox";
+import { waDeleteAction, waEditAction, waReplyAction } from "@/app/actions/wa-inbox";
 import { DEFAULT_TZ } from "@/lib/date";
 import { useT } from "@/lib/i18n/context";
 import type { ChatMessage, ChatRow, Receipt } from "@/lib/wa-campaigns";
@@ -33,6 +33,7 @@ export default function WhatsappInbox({ initialChats, initialChat, canReply, con
   const [text, setText] = useState("");
   const [busy, startSend] = useTransition();
   const [missing, setMissing] = useState(false);
+  const [editing, setEditing] = useState<{ id: string; text: string } | null>(null);
   const bottom = useRef<HTMLDivElement | null>(null);
   const openRef = useRef(open);
   useEffect(() => { openRef.current = open; }, [open]);
@@ -79,7 +80,30 @@ export default function WhatsappInbox({ initialChats, initialChat, canReply, con
     });
   };
 
+  const saveEdit = () => {
+    const chat = open;
+    if (!chat || !editing || !editing.text.trim()) return;
+    const { id, text: body } = editing;
+    startSend(async () => {
+      const r = await waEditAction(chat, id, body);
+      if (!r.ok) return void toast.error(t(r.error));
+      setEditing(null);
+      await load();
+    });
+  };
+
+  const remove = (id: string) => {
+    const chat = open;
+    if (!chat || !window.confirm(t("Ștergi mesajul pentru toți? Dispare și de la destinatar."))) return;
+    startSend(async () => {
+      const r = await waDeleteAction(chat, id);
+      if (!r.ok) return void toast.error(t(r.error));
+      await load();
+    });
+  };
+
   const choose = (id: string | null) => {
+    setEditing(null);
     setOpen(id);
     setThread(null);
     setMissing(false);
@@ -137,12 +161,37 @@ export default function WhatsappInbox({ initialChats, initialChat, canReply, con
               {(thread?.messages ?? []).map((m) => (
                 <div key={m.id} className={`flex ${m.mine ? "justify-end" : "justify-start"}`}>
                   <div className={`max-w-[80%] rounded-2xl px-3 py-1.5 text-sm shadow-sm ${m.mine ? "bg-brand text-white" : "bg-[var(--color-surface)]"}`} data-wa-msg={m.mine ? "mine" : "theirs"}>
-                    <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{m.body}</p>
+                    {m.media?.kind === "image" && (
+                      <a href={m.media.url} target="_blank" rel="noreferrer">
+                        {/* eslint-disable-next-line @next/next/no-img-element -- imaginea vine dintr-o rută proprie, după autentificare */}
+                        <img src={m.media.url} alt={t("Poză")} loading="lazy" className="mb-1 max-h-64 max-w-full rounded-lg" data-wa-media="image" />
+                      </a>
+                    )}
+                    {m.media?.kind === "video" && <video src={m.media.url} controls preload="metadata" className="mb-1 max-h-64 max-w-full rounded-lg" data-wa-media="video" />}
+                    {m.media?.kind === "audio" && <audio src={m.media.url} controls preload="none" className="mb-1 max-w-full" data-wa-media="audio" />}
+                    {editing?.id === m.id ? (
+                      <span className="flex flex-col gap-1.5" data-wa-editing>
+                        <textarea value={editing.text} onChange={(e) => setEditing({ id: m.id, text: e.target.value })} rows={2} maxLength={1000} className="w-full resize-none rounded-lg bg-white/90 px-2 py-1 text-sm text-ink outline-none" data-wa-edit-input />
+                        <span className="flex justify-end gap-2 text-xs">
+                          <button type="button" onClick={() => setEditing(null)} className="underline">{t("Renunță")}</button>
+                          <button type="button" disabled={busy || !editing.text.trim()} onClick={saveEdit} className="font-bold underline disabled:opacity-50" data-wa-edit-save>{t("Salvează")}</button>
+                        </span>
+                      </span>
+                    ) : (
+                      m.body && <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{m.body}</p>
+                    )}
                     <p className={`mt-0.5 flex items-center justify-end gap-1 text-[10px] ${m.mine ? "text-white/80" : "text-ink-soft"}`}>
                       {m.by && <span>{m.by} ·</span>}
+                      {m.edited && <span>{t("editat")} ·</span>}
                       <span>{time(m.at)}</span>
                       {m.receipt && <span className={m.receipt === "read" ? "text-sky-200" : ""} title={t(TICK[m.receipt].label)} data-wa-receipt={m.receipt}>{TICK[m.receipt].mark}</span>}
                     </p>
+                    {canReply && (m.canEdit || m.canDelete) && editing?.id !== m.id && (
+                      <p className="mt-0.5 flex justify-end gap-2 text-[10px] text-white/80">
+                        {m.canEdit && <button type="button" onClick={() => setEditing({ id: m.id, text: m.body })} className="underline" data-wa-edit>{t("Editează")}</button>}
+                        {m.canDelete && <button type="button" onClick={() => remove(m.id)} className="underline" data-wa-delete>{t("Șterge")}</button>}
+                      </p>
+                    )}
                   </div>
                 </div>
               ))}

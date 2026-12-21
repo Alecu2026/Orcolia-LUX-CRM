@@ -24,6 +24,7 @@ import {
   stripLatinDiacritics,
   type NotifyVars,
 } from "@/lib/payer-notify";
+import { DEFAULT_WINDOW, WA_PACES, type WaPace } from "@/lib/wa-campaigns";
 import Link from "next/link";
 import { useToast } from "./toast";
 import { IconX } from "./icons";
@@ -133,6 +134,10 @@ export default function PayerNotifyDialog({
   const [emailBody, setEmailBody] = useState(saved?.email ?? "");
   const [smsBody, setSmsBody] = useState(saved?.sms ?? "");
   const [waBody, setWaBody] = useState(saved?.wa ?? "");
+  // ritmul WhatsApp: „server” = pauzele și limita pe zi setate pe server; altfel ritmul ales și orele de trimitere
+  const [waPace, setWaPace] = useState<"server" | WaPace>("server");
+  const [waWs, setWaWs] = useState(DEFAULT_WINDOW.start);
+  const [waWe, setWaWe] = useState(DEFAULT_WINDOW.end);
   const [ascii, setAscii] = useState(saved?.ascii !== false);
   const [callBody, setCallBody] = useState(saved?.call ?? "");
   const [voice, setVoice] = useState(saved?.voice || DEFAULT_VOICE);
@@ -258,6 +263,7 @@ export default function PayerNotifyDialog({
   function validate(): string | null {
     if (!useEmail && !useSms && !useCall && !useWa && !usePdf) return tr("Alege cel puțin un canal (email, SMS, WhatsApp, apel sau PDF).");
     if (useWa && !waBody.trim()) return tr("Scrie mesajul WhatsApp.");
+    if (useWa && waPace !== "server" && waWs >= waWe) return tr("Orele de trimitere nu sunt valide (începutul trebuie să fie înaintea sfârșitului).");
     if (useCall && !callBody.trim()) return tr("Scrie mesajul apelului.");
     if (usePdf && !pdfBody.trim()) return tr("Scrie textul PDF-ului.");
     if (useEmail) {
@@ -272,7 +278,7 @@ export default function PayerNotifyDialog({
     email: { enabled: useEmail, subject, body: emailBody },
     sms: { enabled: useSms, body: smsBody, ascii },
     call: { enabled: useCall, body: callBody, voice },
-    wa: { enabled: useWa, body: waBody },
+    wa: { enabled: useWa, body: waBody, ...(waPace !== "server" ? { pace: waPace, windowStart: waWs, windowEnd: waWe } : {}) },
   });
 
   async function sendTest() {
@@ -672,6 +678,21 @@ export default function PayerNotifyDialog({
                 <p className="text-xs text-ink-soft">
                   {tr("Mesajele WhatsApp pleacă pe rând, cu pauză între ele (și cel mult o limită pe zi), ca numărul să nu fie blocat: {n} destinatari ≈ {m} min. Trimite doar mesaje la care clientul se așteaptă.", { n: nf(smsCount), m: nf(waMinutes) })} · {waBody.length}/{NOTIFY_MAX_WA_BODY}
                 </p>
+                <div className="flex flex-wrap items-center gap-2 text-sm" data-wa-pace-section>
+                  <span className="text-xs font-semibold text-ink-soft">{tr("Ritm")}</span>
+                  <select value={waPace} onChange={(e) => setWaPace(e.target.value as "server" | WaPace)} className="h-9 rounded-lg border border-[var(--color-line)] bg-[var(--color-surface-2)] px-2 text-sm" data-wa-pace-select>
+                    <option value="server">{tr("Cel setat pe server")}</option>
+                    {WA_PACES.filter((x) => x.value !== "rapid").map((x) => <option key={x.value} value={x.value}>{tr(x.label)}</option>)}
+                  </select>
+                  {waPace !== "server" && (
+                    <>
+                      <span className="text-xs text-ink-soft">{tr("Trimitere între orele")}</span>
+                      <select value={waWs} onChange={(e) => setWaWs(Number(e.target.value))} className="h-9 rounded-lg border border-[var(--color-line)] bg-[var(--color-surface-2)] px-2 text-sm" data-wa-window-start>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{String(h).padStart(2, "0")}:00</option>)}</select>
+                      <span>–</span>
+                      <select value={waWe} onChange={(e) => setWaWe(Number(e.target.value))} className="h-9 rounded-lg border border-[var(--color-line)] bg-[var(--color-surface-2)] px-2 text-sm" data-wa-window-end>{Array.from({ length: 24 }, (_, h) => <option key={h + 1} value={h + 1}>{String(h + 1).padStart(2, "0")}:00</option>)}</select>
+                    </>
+                  )}
+                </div>
               </div>
             )}
 

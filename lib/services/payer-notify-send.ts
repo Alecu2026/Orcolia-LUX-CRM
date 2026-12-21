@@ -9,6 +9,7 @@ import { sendSms } from "../sms";
 import { sendCall } from "../call-gateway";
 import { queueRendered } from "./whatsapp";
 import { PLAIN_CLIENT_WHERE } from "../queries/clients";
+import { isWaPace } from "../wa-campaigns";
 import { openIssuesByClient } from "./meter-issues";
 import { ISSUE_LABELS } from "../meter-issues";
 import {
@@ -49,7 +50,8 @@ export type SendChunkInput = {
   email: { enabled: boolean; subject: string; body: string };
   sms: { enabled: boolean; body: string; ascii: boolean };
   call: { enabled: boolean; body: string; voice: string };
-  wa?: { enabled: boolean; body: string };
+  /** `pace`: ritmul ales (prudent / normal / rapid) cu orele de trimitere; lipsă = ritmul setat pe server. */
+  wa?: { enabled: boolean; body: string; pace?: string; windowStart?: number; windowEnd?: number };
 };
 
 export type SendChunkResult = { ok: true; results: RecipientResult[] } | { ok: false; error: string };
@@ -294,7 +296,10 @@ export async function deliverNotificationChunk(user: Sender, input: SendChunkInp
   // WhatsApp: mesajele intră în coadă (pleacă pe rând, cu pauze, ca numărul să nu fie blocat); jurnalul îl scrie coada, la trimiterea reală
   if (waRows.length) {
     try {
-      const q = await queueRendered(user, input.campaignId, input.audience === "clients" ? "clients" : "payers", waRows);
+      const ws = Math.floor(Number(wa.windowStart));
+      const we = Math.floor(Number(wa.windowEnd));
+      const pacing = isWaPace(wa.pace) && ws >= 0 && ws <= 23 && we >= 1 && we <= 24 && ws < we ? { pace: wa.pace, windowStart: ws, windowEnd: we } : undefined;
+      const q = await queueRendered(user, input.campaignId, input.audience === "clients" ? "clients" : "payers", waRows, pacing);
       for (const [clientId, r] of waByClient) r.wa = q.duplicates.has(clientId) ? { status: "skipped", detail: "Deja în coada WhatsApp a acestei campanii" } : { status: "sent", detail: "în coada WhatsApp" };
     } catch (e) {
       for (const r of waByClient.values()) r.wa = { status: "failed", detail: errText(e) };

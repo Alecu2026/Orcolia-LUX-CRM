@@ -1,7 +1,9 @@
 import "server-only";
 import { prisma } from "../prisma";
-import { contactName, sendText as wahaSend, typing } from "../waha";
-import { OPT_OUT, receiptOf, shortMsgId, type ChatMessage, type ChatRow } from "../wa-campaigns";
+import { env } from "../env";
+import { contactName, deleteMessage, editMessage, sendText as wahaSend, typing } from "../waha";
+import { AUDIO_TYPE, IMAGE_TYPE, VIDEO_TYPE, baseType } from "../media-serve";
+import { DELETE_WINDOW_MS, EDIT_WINDOW_MS, OPT_OUT, receiptOf, shortMsgId, type ChatMessage, type ChatRow } from "../wa-campaigns";
 
 // Mesajele WhatsApp primite și confirmările de citire. WAHA trimite fiecare mesaj (primit sau trimis) la /api/whatsapp/webhook; aici se salvează în conversații (WaChat / WaMsg)
 // și, cel mai important pentru campanii, se leagă de mesajele trimise din CRM (WhatsappMessage): ajuns (ack 2), citit (ack 3) și răspuns (primul mesaj primit după al nostru).
@@ -24,9 +26,37 @@ type Payload = {
   body?: string | null;
   hasMedia?: boolean;
   ack?: number | null;
-  media?: { mimetype?: string } | null;
+  media?: { mimetype?: string; url?: string } | null;
   _data?: { pushName?: string; notifyName?: string; key?: { remoteJid?: string; remoteJidAlt?: string; senderPn?: string } } | null;
 };
+
+/** Id-ul întreg al mesajului, așa cum îl cere WhatsApp la editare / ștergere (true_373…@c.us_ABC); gol dacă nu l-am primit în forma asta. */
+const fullMsgId = (id: unknown): string | null => {
+  const raw = typeof id === "string" ? id : ((id as { _serialized?: string } | null)?._serialized ?? "");
+  return /^(true|false)_.+@.+_[A-Za-z0-9]+$/.test(raw) ? raw : null;
+};
+
+/** Fișierul (poză, video, vocal) se copiază din serviciul WhatsApp în CRM: acolo se ține doar o vreme. Adresa vine din mesaj; doar calea ei se folosește, pe adresa din .env, cu cheia de acces (ea nu iese din server). */
+const MEDIA_MAX = { image: 8 * 1024 * 1024, video: 40 * 1024 * 1024, audio: 16 * 1024 * 1024 } as const;
+const CHUNK = 8 * 1024 * 1024;
+const MEDIA_TYPES = { image: IMAGE_TYPE, video: VIDEO_TYPE, audio: AUDIO_TYPE } as const;
+async function fetchMedia(url: string | undefined, rawMime: string, kind: "image" | "video" | "audio"): Promise<{ bytes: Buffer; mime: string } | null> {
+  const mime = baseType(rawMime);
+  if (!url || !MEDIA_TYPES[kind].test(mime)) return null;
+  try {
+    const u = new URL(url, "http://media.local");
+    if (!u.pathname.startsWith("/api/files/")) return null;
+    const { url: base, apiKey } = env.whatsapp;
+    const res = await fetch(`${base}${u.pathname}`, { headers: apiKey ? { "X-Api-Key": apiKey } : {}, signal: AbortSignal.timeout(60_000), cache: "no-store" });
+    if (!res.ok || Number(res.headers.get("content-length") ?? 0) > MEDIA_MAX[kind]) return null;
+    const bytes = Buffer.from(await res.arrayBuffer());
+    if (bytes.length === 0 || bytes.length > MEDIA_MAX[kind]) return null;
+    const got = baseType(res.headers.get("content-type"));
+    return { bytes, mime: MEDIA_TYPES[kind].test(got) ? got : mime };
+  } catch {
+    return null;
+  }
+}
 
 /** „37369123456@c.us” → „+37369123456”. */
 const digitsPhone = (jid: string | null | undefined): string | null => {
@@ -73,10 +103,16 @@ export async function ingestWahaMessage(p: Payload, opts: { name?: string | null
   if (!body) return "skipped"; // reacții, mesaje de sistem
   const at = new Date((Number(p.timestamp) || Date.now() / 1000) * 1000);
   if (await prisma.waMsg.findUnique({ where: { msgId }, select: { id: true } })) return "duplicate";
+  // un mesaj deja salvat nu mai descarcă poza a doua oară
+  const img = kind === "image" || kind === "video" || kind === "audio" ? await fetchMedia(p.media?.url, mime, kind) : null;
   try {
-    await prisma.waMsg.create({ data: { msgId, chatId, fromMe, body: body.slice(0, 4000), kind, at, userName: opts.userName ?? null, ...(fromMe && typeof p.ack === "number" && p.ack > 0 ? { ack: p.ack } : {}) } });
+    await prisma.waMsg.create({ data: { msgId, chatId, fromMe, body: body.slice(0, 4000), kind, at, userName: opts.userName ?? null, fullId: fullMsgId(p.id), mediaMime: img?.mime ?? null, ...(fromMe && typeof p.ack === "number" && p.ack > 0 ? { ack: p.ack } : {}) } });
   } catch {
     return "duplicate"; // msgId e unic: același mesaj venit de două ori
+  }
+  if (img) {
+    const parts = Array.from({ length: Math.ceil(img.bytes.length / CHUNK) }, (_, i) => ({ msgId, idx: i, mime: img.mime, data: new Uint8Array(img.bytes.subarray(i * CHUNK, (i + 1) * CHUNK)) }));
+    await prisma.waMedia.createMany({ data: parts }).catch(() => prisma.waMsg.update({ where: { msgId }, data: { mediaMime: null } }).catch(() => undefined));
   }
 
   const phone = digitsPhone(chatId) ?? alt;
@@ -150,8 +186,58 @@ export async function waChatInfo(chatId: string): Promise<{ name: string; phone:
 }
 
 export async function waMessages(chatId: string, take = 200): Promise<ChatMessage[]> {
-  const rows = await prisma.waMsg.findMany({ where: { chatId }, orderBy: { at: "desc" }, take });
-  return rows.reverse().map((m) => ({ id: m.msgId, mine: m.fromMe, body: m.body, at: m.at.getTime(), receipt: m.fromMe ? receiptOf(m.ack) : undefined, by: m.userName }));
+  const rows = await prisma.waMsg.findMany({ where: { chatId, deleted: false }, orderBy: { at: "desc" }, take });
+  const now = Date.now();
+  return rows.reverse().map((m) => {
+    const age = now - m.at.getTime();
+    const own = m.fromMe && !!m.fullId;
+    const playable = (m.kind === "image" || m.kind === "video" || m.kind === "audio") && !!m.mediaMime;
+    const mark = { image: "📷 Poză", video: "🎥 Video", audio: "🎤 Mesaj vocal", file: "📎 Fișier" } as const;
+    return {
+      id: m.msgId,
+      mine: m.fromMe,
+      // sub o poză sau un vocal nu se mai repetă marcajul („📷 Poză”)
+      body: playable && m.body === mark[m.kind as keyof typeof mark] ? "" : m.body,
+      at: m.at.getTime(),
+      receipt: m.fromMe ? receiptOf(m.ack) : undefined,
+      by: m.userName,
+      media: playable ? { kind: m.kind as "image" | "video" | "audio", url: `/api/whatsapp/media?id=${encodeURIComponent(m.msgId)}` } : null,
+      edited: m.edited,
+      canEdit: own && m.kind === "text" && age < EDIT_WINDOW_MS,
+      canDelete: own && age < DELETE_WINDOW_MS,
+    };
+  });
+}
+
+/** Ultimul mesaj nesters al conversației (după o ștergere sau o editare a ultimului mesaj), pentru lista de conversații. */
+async function refreshLast(chatId: string): Promise<void> {
+  const last = await prisma.waMsg.findFirst({ where: { chatId, deleted: false }, orderBy: { at: "desc" } });
+  await prisma.waChat.updateMany({ where: { chatId }, data: last ? { lastBody: last.body.slice(0, 200), lastAt: last.at, lastMsgId: last.msgId, lastFromMe: last.fromMe } : { lastBody: "" } });
+}
+
+async function ownMessage(chatId: string, msgId: string) {
+  const m = await prisma.waMsg.findUnique({ where: { msgId } });
+  if (!m || m.chatId !== chatId || !m.fromMe || m.deleted || !m.fullId) throw new Error("Mesajul nu poate fi modificat.");
+  return { m, fullId: m.fullId };
+}
+
+/** Șterge un mesaj al nostru de pe WhatsApp (pentru toți) și din CRM. */
+export async function waDelete(chatId: string, msgId: string): Promise<void> {
+  const { m, fullId } = await ownMessage(chatId, msgId);
+  if (Date.now() - m.at.getTime() > DELETE_WINDOW_MS) throw new Error("Mesajul e prea vechi: WhatsApp nu mai permite ștergerea lui pentru toți.");
+  await deleteMessage(chatId, fullId);
+  await prisma.waMsg.update({ where: { msgId }, data: { deleted: true } });
+  await refreshLast(chatId);
+}
+
+/** Editează un mesaj text al nostru (cel mult 15 minute de la trimitere). */
+export async function waEdit(chatId: string, msgId: string, text: string): Promise<void> {
+  const { m, fullId } = await ownMessage(chatId, msgId);
+  if (m.kind !== "text") throw new Error("Se pot edita doar mesajele text.");
+  if (Date.now() - m.at.getTime() > EDIT_WINDOW_MS) throw new Error("Un mesaj se poate edita doar în primele 15 minute.");
+  await editMessage(chatId, fullId, text);
+  await prisma.waMsg.update({ where: { msgId }, data: { body: text.slice(0, 4000), edited: true } });
+  await refreshLast(chatId);
 }
 
 export async function waMarkRead(chatId: string): Promise<void> {

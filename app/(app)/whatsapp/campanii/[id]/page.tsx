@@ -4,7 +4,7 @@ import { requirePermission } from "@/lib/dal";
 import { can } from "@/lib/permissions";
 import { DEFAULT_TZ, formatDate, formatTime } from "@/lib/date";
 import { getT } from "@/lib/i18n/server-t";
-import { CAMPAIGN_FILTERS, CAMPAIGN_SOURCES, isCampaignFilter, matchesFilter, sourceKey, type CampaignFilter } from "@/lib/wa-campaigns";
+import { CAMPAIGN_FILTERS, CAMPAIGN_SOURCES, WA_PACES, campaignStatus, isCampaignFilter, limitsAt, matchesFilter, sourceKey, type CampaignFilter } from "@/lib/wa-campaigns";
 import { getWaCampaign } from "@/lib/services/wa-campaigns";
 import AutoRefresh from "@/app/components/AutoRefresh";
 import WaStatsGrid from "@/app/components/WaCampaignStats";
@@ -35,11 +35,19 @@ export default async function WhatsappCampaignPage({ params, searchParams }: { p
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <Link href="/whatsapp/campanii" className="text-sm text-brand">← {t("Campanii")}</Link>
-          <h1 className="text-xl font-bold" data-wa-camp-title>{t(CAMPAIGN_SOURCES[sourceKey(c.source)])}</h1>
-          <p className="text-xs text-ink-soft">{stamp(c.summary.createdAt)}{c.summary.userName ? ` · ${c.summary.userName}` : ""}</p>
+          <h1 className="break-words text-xl font-bold [overflow-wrap:anywhere]" data-wa-camp-title>{c.summary.name ?? t(CAMPAIGN_SOURCES[sourceKey(c.source)])}</h1>
+          <p className="text-xs text-ink-soft">
+            {c.summary.name ? `${t(CAMPAIGN_SOURCES[sourceKey(c.source)])} · ` : ""}{stamp(c.summary.createdAt)}{c.summary.userName ? ` · ${c.summary.userName}` : ""}
+            {c.summary.pace && c.summary.windowStart != null ? ` · ${t("trimitere între orele {a}–{b}", { a: c.summary.windowStart, b: c.summary.windowEnd ?? 0 })} · ${t("Ritmul")}: ${t(WA_PACES.find((p) => p.value === c.summary.pace)?.label ?? "Prudent")}` : ""}
+          </p>
         </div>
-        {canSend && <WaCampaignActions id={id} queued={s.queued} />}
+        <div className="flex flex-wrap items-center gap-2">
+          <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${campaignStatus(c.summary.status).tone}`} data-wa-camp-status={c.summary.status}>{campaignStatus(c.summary.status).emoji} {t(campaignStatus(c.summary.status).label)}</span>
+          {canSend && <WaCampaignActions id={id} status={c.summary.status} queued={s.queued} />}
+        </div>
       </div>
+      {c.summary.status === "PAUSED" && s.queued > 0 && <p className="rounded-xl bg-yellow-100 px-3 py-2 text-sm text-yellow-800" data-wa-camp-paused>{t("Campania e oprită temporar: {n} mesaje așteaptă în coadă și nu pleacă până o reiei.", { n: s.queued })}</p>}
+      {c.summary.status === "RUNNING" && s.queued > 0 && c.summary.pace && (() => { const l = limitsAt(c.summary.pace); return <p className="text-sm text-ink-soft" data-wa-camp-pace>{t("{n} în coadă · câte un mesaj la {a}–{b} secunde, cel mult {d} pe zi", { n: s.queued, a: l.min, b: l.max, d: l.daily })}</p>; })()}
       <div className="card whitespace-pre-wrap break-words p-3 text-sm [overflow-wrap:anywhere]" data-wa-camp-text>{c.body}</div>
       <WaStatsGrid stats={s} t={t} />
       {s.optOut > 0 && <p className="rounded-xl bg-st-cancelled/10 px-3 py-2 text-sm text-st-cancelled" data-wa-optout>{t("{n} persoane au cerut să nu li se mai scrie. Verifică răspunsurile lor mai jos.", { n: s.optOut })}</p>}

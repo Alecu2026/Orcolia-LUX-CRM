@@ -8,8 +8,9 @@ import { withDeliveryMeta, logDelivery } from "../delivery-log";
 import { phonesOf } from "../payer-notify";
 import { WahaError, checkNumber, getSession, sendText, typing } from "../waha";
 import { MAX_BODY, MAX_PER_BATCH } from "../whatsapp-limits";
-import { shortMsgId } from "../wa-campaigns";
+import { shortMsgId, BURST, WARM_FACTOR, isWaPace, limitsAt, type WaPace } from "../wa-campaigns";
 import { recordOutgoing } from "./wa-chat";
+import { notifyUsers } from "./notifications";
 
 /**
  * MESAJE WHATSAPP PRIN WAHA — o coadă, nu trimitere pe loc.
@@ -75,7 +76,15 @@ export async function queueRendered(
   campaignId: string,
   source: "payers" | "clients" | "test",
   rows: { to: string; toName: string | null; clientId: string | null; body: string }[],
+  /** Ritmul ales în Notificări (altfel pleacă în ritmul setat pe server): ritm, orele de trimitere. */
+  pacing?: { pace: WaPace; windowStart: number; windowEnd: number },
 ): Promise<{ queued: number; duplicates: Set<string> }> {
+  if (pacing && source !== "test" && !(await prisma.waCampaign.findUnique({ where: { key: campaignId }, select: { id: true } }))) {
+    // primul lot al campaniei înregistrează ritmul (lotul următor îl găsește); două loturi deodată: unul pierde la indexul unic și e ignorat
+    await prisma.waCampaign
+      .create({ data: { key: campaignId, name: source === "clients" ? "Notificare clienți" : "Notificare plătitori", text: rows[0]?.body ?? "", pace: pacing.pace, windowStart: pacing.windowStart, windowEnd: pacing.windowEnd, createdById: user.id, createdByName: user.name } })
+      .catch(() => undefined);
+  }
   const ids = rows.map((r) => r.clientId).filter((x): x is string => !!x);
   const dup = ids.length ? await prisma.whatsappMessage.findMany({ where: { campaignId, clientId: { in: ids } }, select: { clientId: true } }) : [];
   const duplicates = new Set(dup.map((d) => d.clientId as string));
@@ -112,6 +121,9 @@ const st = (): State => (g.__whatsapp ??= { started: false, timer: null, running
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const between = (a: number, b: number) => a + Math.random() * Math.max(0, b - a);
 
+/** Trezește bucla (pentru alte servicii: o campanie nouă sau reluată). */
+export const kickWhatsapp = (): void => kick();
+
 /** Trezește bucla când apare un mesaj nou (în procesul care l-a pus; în cluster, celelalte procese îl găsesc la următoarea verificare, în câteva secunde). */
 function kick() {
   const s = st();
@@ -129,12 +141,69 @@ async function working(): Promise<boolean> {
   return lastSession.working;
 }
 
+function hourNow(): number {
+  return Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hour12: false, timeZone: DEFAULT_TZ }).format(new Date())) % 24;
+}
+
+/** Cei care au mai vorbit cu noi (campaniile către conversații): se numără separat de cei noi, cu plafoane de WARM_FACTOR ori mai mari. */
+const isWarm = (warm: boolean) => (warm ? { warm: true } : { OR: [{ warm: false }, { warm: null }, { warm: { isSet: false } }] });
+
+/** Plafonul pe zi și pe oră al unei campanii cu ritm propriu nu e atins pentru acest fel de destinatar. */
+async function capOk(warm: boolean, l: { daily: number; hourly: number }): Promise<boolean> {
+  const f = warm ? WARM_FACTOR : 1;
+  const base = { status: "SENT", source: { in: ["campaign", "payers", "clients"] }, AND: [isWarm(warm)] };
+  const [today, hour] = await Promise.all([
+    prisma.whatsappMessage.count({ where: { ...base, sentAt: { gte: startOfToday() } } }),
+    prisma.whatsappMessage.count({ where: { ...base, sentAt: { gte: new Date(Date.now() - 3_600_000) } } }),
+  ]);
+  return today < l.daily * f && hour < l.hourly * f;
+}
+
+/** Ce campanii nu au voie să trimită acum: oprite temporar sau în afara orelor lor de trimitere (doar cele cu ritm propriu, adică din „Campanie nouă”); și ritmul celor care au unul. */
+async function campaignRules(): Promise<{ blocked: string[]; paced: Map<string, WaPace> }> {
+  const recs = await prisma.waCampaign.findMany({ where: { status: { in: ["RUNNING", "PAUSED"] } }, select: { key: true, status: true, pace: true, windowStart: true, windowEnd: true } });
+  const hour = hourNow();
+  const blocked: string[] = [];
+  const paced = new Map<string, WaPace>();
+  for (const r of recs) {
+    if (r.status === "PAUSED") blocked.push(r.key);
+    else if (r.pace && !(hour >= r.windowStart && hour < r.windowEnd)) blocked.push(r.key);
+    else if (r.pace) paced.set(r.key, isWaPace(r.pace) ? r.pace : "prudent");
+  }
+  return { blocked, paced };
+}
+
+/** O campanie „în desfășurare” fără nimic în coadă e terminată; cel care a pornit-o e anunțat. */
+async function finishCampaigns(): Promise<void> {
+  const running = await prisma.waCampaign.findMany({ where: { status: "RUNNING" }, select: { key: true, name: true, createdById: true, total: true } });
+  for (const c of running) {
+    if ((await prisma.whatsappMessage.count({ where: { campaignId: c.key, status: { in: ["QUEUED", "SENDING"] } } })) > 0) continue;
+    const done = await prisma.waCampaign.updateMany({ where: { key: c.key, status: "RUNNING" }, data: { status: "DONE", finishedAt: new Date() } });
+    if (done.count !== 1) continue;
+    const [sent, failed] = await Promise.all([prisma.whatsappMessage.count({ where: { campaignId: c.key, status: "SENT" } }), prisma.whatsappMessage.count({ where: { campaignId: c.key, status: "FAILED" } })]);
+    if (c.createdById) await notifyUsers([c.createdById], { title: `📣 Campania „${c.name}” s-a terminat`, body: `Trimise: ${sent} din ${c.total}${failed ? ` · eșuate: ${failed}` : ""}`, url: `/whatsapp/campanii/${c.key}` }).catch(() => undefined);
+  }
+}
+
+/** Mesaje trimise la rând din campanii cu ritm propriu (după câteva, o pauză lungă) și eșecuri la rând (după 3, WhatsApp stă 6 ore). */
+const run = { sinceRest: 0, restAfter: 0, fails: 0, lastFinish: 0 };
+
 /** Un mesaj din coadă; întoarce cât să aștepte până la următorul pas (ms). */
 async function step(): Promise<number> {
   const s = st();
+  if (Date.now() - run.lastFinish > 30_000) { run.lastFinish = Date.now(); await finishCampaigns().catch((e) => console.error("[whatsapp] campanii:", (e as Error).message)); }
   if (Date.now() < s.pausedUntil) return Math.min(60_000, s.pausedUntil - Date.now());
-  const next = await prisma.whatsappMessage.findFirst({ where: { status: "QUEUED" }, orderBy: { createdAt: "asc" }, select: { id: true } });
-  if (!next) return 4_000;
+  const { blocked, paced } = await campaignRules();
+  // primul mesaj din coadă care are voie acum (campaniile oprite sau în afara orelor sunt sărite; cele cu ritm propriu își respectă plafoanele)
+  const candidates = await prisma.whatsappMessage.findMany({ where: { status: "QUEUED", ...(blocked.length ? { campaignId: { notIn: blocked } } : {}) }, orderBy: { createdAt: "asc" }, take: 60, select: { id: true, campaignId: true, warm: true } });
+  let next: { id: string } | null = null;
+  let pace: WaPace | null = null;
+  for (const c of candidates) {
+    const p = c.campaignId ? paced.get(c.campaignId) : undefined;
+    if (!p) { next = c; break; }
+    if (await capOk(!!c.warm, limitsAt(p))) { next = c; pace = p; break; }
+  }
+  if (!next) return candidates.length ? 60_000 : 4_000;
   if (!(await working())) return 20_000;
   const sentToday = await prisma.whatsappMessage.count({ where: { status: "SENT", sentAt: { gte: startOfToday() } } });
   if (sentToday >= env.whatsapp.dailyLimit) return 5 * 60_000;
@@ -143,6 +212,11 @@ async function step(): Promise<number> {
   if (claimed.count !== 1) return 200;
   const m = await prisma.whatsappMessage.findUnique({ where: { id: next.id } });
   if (!m) return 200;
+  // cine a cerut „stop” nu mai primește nimic din campanii (blocările și raportările sunt ce strică conturile)
+  if (m.source === "campaign" && (await prisma.whatsappMessage.count({ where: { to: m.to, optOut: true } })) > 0) {
+    await prisma.whatsappMessage.update({ where: { id: m.id }, data: { status: "CANCELLED", error: "A cerut să nu i se mai scrie." } });
+    return 200;
+  }
 
   const t0 = Date.now();
   const log = (status: "SENT" | "FAILED", extra: { error?: string; providerId?: string | null }) =>
@@ -171,7 +245,19 @@ async function step(): Promise<number> {
     await journal("SENT", null);
     // apare și în conversația din „Mesaje”; o greșeală aici nu strică trimiterea
     await recordOutgoing(found.chatId, providerId, m.body, m.toName, m.userName);
-    return between(env.whatsapp.minDelay, Math.max(env.whatsapp.minDelay, env.whatsapp.maxDelay)) * 1000;
+    run.fails = 0;
+    if (!pace) return between(env.whatsapp.minDelay, Math.max(env.whatsapp.minDelay, env.whatsapp.maxDelay)) * 1000;
+    // campanie cu ritm propriu: pauza ritmului ales și, după câteva mesaje la rând, o odihnă lungă (ca un om; ritmul constant e un semnal de automatizare)
+    if (process.env.CAMPAIGN_FAST === "1") return 200; // doar la teste: fără pauze
+    const l = limitsAt(pace);
+    if (!run.restAfter) run.restAfter = Math.round(between(BURST.min, BURST.max));
+    run.sinceRest++;
+    if (l.rest && run.sinceRest >= run.restAfter) {
+      run.sinceRest = 0;
+      run.restAfter = Math.round(between(BURST.min, BURST.max));
+      return between(BURST.restMin, BURST.restMax) * 60_000;
+    }
+    return between(l.min, l.max) * 1000;
   } catch (e) {
     const err = e instanceof WahaError ? e : new WahaError(e instanceof Error ? e.message : "Eroare necunoscută.", "network");
     // WAHA căzut / WhatsApp a limitat contul: mesajul nu e vina lui, se întoarce în coadă (de 3 ori cel mult) și se așteaptă
@@ -182,6 +268,16 @@ async function step(): Promise<number> {
       await journal("FAILED", err.message.slice(0, 200));
     }
     lastSession.at = 0;
+    if (pace && !retry) {
+      // 3 eșecuri la rând într-o campanie cu ritm propriu: WhatsApp stă 6 ore și cel care a pornit campania e anunțat (poate contul e limitat sau sesiunea a căzut)
+      if (++run.fails >= 3) {
+        run.fails = 0;
+        s.pausedUntil = Date.now() + 6 * 3_600_000;
+        const c = m.campaignId ? await prisma.waCampaign.findUnique({ where: { key: m.campaignId }, select: { createdById: true, name: true } }).catch(() => null) : null;
+        if (c?.createdById) await notifyUsers([c.createdById], { title: `⚠️ Campania „${c.name}”: WhatsApp oprit 6 ore`, body: `3 trimiteri la rând au eșuat (${err.message.slice(0, 120)}). Verifică contul înainte să continui.`, url: `/whatsapp/campanii/${m.campaignId}` }).catch(() => undefined);
+        return 60_000;
+      }
+    }
     if (err.kind === "limit") {
       s.pausedUntil = Date.now() + 60 * 60_000;
       return 60_000;
