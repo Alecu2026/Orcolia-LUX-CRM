@@ -28,6 +28,8 @@ export type UserRow = {
   notifyScope: string;
   notifyTeamIds: string[];
   notifyMemberIds: string[];
+  notifyMode?: string | null;
+  notifyOffChannels?: string[];
   taskViewScope: string;
   taskViewTeamIds: string[];
   taskViewMemberIds: string[];
@@ -555,6 +557,13 @@ export default function UserDialog({
           {/* 4 · Notificări */}
           <section className="flex flex-col gap-2">
             <h3 className="text-xs font-bold uppercase tracking-wide text-ink-soft">4 · {m.users.notificationsLabel}</h3>
+            {(isAdminRole || perms.has("notify.self")) && (user?.notifyMode === "MINE" || (user?.notifyOffChannels?.length ?? 0) > 0) && (
+              <p className="rounded-xl bg-st-progress/10 px-3 py-2 text-xs text-st-progress" data-user-own-notify>
+                {user?.notifyMode === "MINE"
+                  ? t("Utilizatorul a ales în Setări „Doar sarcinile mele”: notificările de administrator / observator de mai jos nu i se trimit. Alegerea lui are prioritate.")
+                  : t("Utilizatorul și-a oprit singur unele canale de notificare în Setări (alegerea lui are prioritate).")}
+              </p>
+            )}
             <div className={card}>
               <p className="mb-2 text-[11px] text-ink-soft">
                 {isAdminRole

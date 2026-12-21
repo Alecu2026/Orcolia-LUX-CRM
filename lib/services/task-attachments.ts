@@ -63,7 +63,7 @@ export async function addTaskAttachment(user: CurrentUser, taskId: string, picke
     .create({ data: { taskId, userId: user.id, action: "ATTACHMENT_ADDED", meta: { fileName: file.name, size: stored.size } } })
     .catch(() => {});
 
-  after(() => notifyAttachmentTelegram(taskId, stored.url, file.name, file.type || null));
+  after(() => notifyAttachmentTelegram(taskId, stored.url, file.name, file.type || null, user.id));
 
   return { ok: true, attachment: { id: att.id, name: att.name, url: att.url, size: att.size, mimeType: att.mimeType, createdAt: att.createdAt, userName: att.user.name, userId: att.user.id } };
 }

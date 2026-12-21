@@ -98,6 +98,8 @@ export type PermissionKey =
   | "payers.export"
   | "payers.import"
   | "meters.export"
+  // Își alege singur notificările interne (Setări → Notificările mele): canale, ce primește, persoane și sarcini oprite, notificare de test. Fără ea, primește ce i-a setat administratorul.
+  | "notify.self"
   | "admin";
 
 export const PERMISSION_GROUPS: {
@@ -232,6 +234,7 @@ export const PERMISSION_GROUPS: {
       { key: "users.manage", label: "Gestionare utilizatori" },
       { key: "users.impersonate", label: "Simulare de login (intri în contul unui subaltern sau în portalul unui client; expiră după 6 ore)" },
       { key: "tables.customize", label: "Personalizare tabele (lățimi coloane, culori, mărime text, celule spațioase)" },
+      { key: "notify.self", label: "Își alege singur notificările interne (canale, ce primește, persoane și sarcini oprite, notificare de test)" },
       { key: "admin", label: "Acces administrativ (tot)" },
     ],
   },

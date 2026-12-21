@@ -20,6 +20,7 @@ import { can, canCancelTask, canViewTask } from "../permissions";
 import { env } from "../env";
 import { absoluteUrl } from "../storage";
 import { notifyUsers, observerRecipients, filteredAdminRecipients } from "./notifications";
+import { notifyGate } from "./notify-gate";
 import { Prisma } from "@prisma/client";
 import { parseServiceType, SERVICE_TYPE_LABEL } from "../service-type";
 import { parseConsumerType, CONSUMER_TYPE_LABEL } from "../consumer-type";
@@ -153,8 +154,11 @@ async function notifyTaskUpdateTelegram(
     seq: number | null | undefined;
     number?: string | null;
     lineLabel?: string;
+    /** Cine a făcut schimbarea (pentru „persoanele oprite” din preferințele destinatarilor). */
+    actorId?: string | null;
   },
 ): Promise<void> {
+  const gate = await notifyGate(userIds, { taskId: info.taskId, actorId: info.actorId });
   const text = taskUpdateTelegramText(
     info.actorName,
     info.taskTitle,
@@ -166,6 +170,7 @@ async function notifyTaskUpdateTelegram(
   await Promise.all(
     userIds.map(async (uid) => {
       try {
+        if (!gate(uid, "telegram")) return;
         const chatId = await telegramChatFor(uid);
         if (!chatId) {
           console.log(`[tasks] telegram: user ${uid} nu are chat Telegram legat — sărit`);
@@ -190,9 +195,11 @@ async function notifyTaskOverdueTelegram(
   ref: TaskNoArg,
 ): Promise<void> {
   const text = taskOverdueTelegramText(taskTitle, taskId, ref);
+  const gate = await notifyGate(userIds, { taskId });
   await Promise.all(
     userIds.map(async (uid) => {
       try {
+        if (!gate(uid, "telegram")) return;
         const chatId = await telegramChatFor(uid);
         if (!chatId) return;
         const res = await sendMessage(chatId, text, taskOpenButton(ref, taskId));
@@ -311,7 +318,7 @@ function taskCardText(task: TaskCardShape, header: string): string {
  * Anunță persoanele ADĂUGATE ca responsabili la editarea unui task (asignat nou, co-asignat nou, membri ai unei echipe noi):
  * card Telegram cu butoane de status + notificare in-app. Fără asta, doar cei de dinainte aflau de modificare.
  */
-export async function notifyTaskAssigned(taskId: string, userIds: string[], actorName: string): Promise<void> {
+export async function notifyTaskAssigned(taskId: string, userIds: string[], actorName: string, actorId: string | null = null): Promise<void> {
   try {
     if (DEMO || userIds.length === 0) return;
     const task = await prisma.task.findUnique({
@@ -328,10 +335,12 @@ export async function notifyTaskAssigned(taskId: string, userIds: string[], acto
     const text =
       taskCardText(task, `📌 <b>${TASK_TYPE_RO[task.type]} asignat ție</b> (${taskRef(task, task.id)})`) +
       `\n✏️ De: ${escapeHtml(actorName)}`;
+    const gate = await notifyGate(userIds, { taskId: task.id, actorId });
     let stored = false;
     for (const uid of userIds) {
       try {
         if (!shouldNotifyByThreshold(settings, uid, false, task.status)) continue;
+        if (!gate(uid, "telegram")) continue;
         const chatId = await telegramChatFor(uid);
         if (!chatId) continue;
         const res = (await sendMessage(chatId, text, taskStatusButtons(task.id))) as { message_id?: number } | null;
@@ -349,6 +358,7 @@ export async function notifyTaskAssigned(taskId: string, userIds: string[], acto
       {
         title: `${TASK_TYPE_RO[task.type]} asignat: ${taskLabel(task, task.title)}`,
         body: `de ${actorName}`,
+        actorId,
         taskId: task.id,
         seq: task.seq,
         number: task.number,
@@ -510,10 +520,12 @@ export async function notifyNewTask(taskId: string): Promise<void> {
 
     const text = taskCardText(task, `🆕 <b>${TASK_TYPE_RO[task.type]} nou</b> (${taskRef(task, task.id)})`);
 
+    const gate = await notifyGate(recipients, { taskId: task.id, actorId: task.creatorId });
     let stored = false;
     for (const uid of recipients) {
       try {
         if (!shouldNotifyByThreshold(assignmentSettings, uid, false, task.status)) continue;
+        if (!gate(uid, "telegram")) continue;
         const chatId = await telegramChatFor(uid);
         if (!chatId) continue;
         const res = (await sendMessage(chatId, text, taskStatusButtons(task.id))) as {
@@ -539,6 +551,7 @@ export async function notifyNewTask(taskId: string): Promise<void> {
       {
         title: `${TASK_TYPE_RO[task.type]} nou: ${taskLabel(task, task.title)}`,
         body: task.project?.name ? `Proiect: ${task.project.name}` : undefined,
+        actorId: task.creatorId,
         taskId: task.id,
         seq: task.seq,
         number: task.number,
@@ -572,6 +585,7 @@ export async function notifyNewTask(taskId: string): Promise<void> {
             : task.project?.name
               ? `Proiect: ${task.project.name}`
               : undefined,
+          actorId: task.creatorId,
           taskId: task.id,
           seq: task.seq,
           number: task.number,
@@ -751,6 +765,7 @@ export async function changeTaskStatus(
       {
         title: `${taskLabel(task, task.title)} → ${TASK_STATUS_RO[newStatus]}`,
         body: `de ${actorName}`,
+        actorId,
         taskId: task.id,
         seq: task.seq,
         number: task.number,
@@ -765,6 +780,7 @@ export async function changeTaskStatus(
       taskId: task.id,
       seq: task.seq,
       number: task.number,
+      actorId,
     });
 
     if (opts.fromTelegram && task.telegramChatId && task.telegramMessageId) {
@@ -856,6 +872,7 @@ export async function changeTaskProgress(taskId: string, actorId: string, progre
       {
         title: `${taskLabel(task, task.title)} · ${p}%`,
         body: `de ${actorName}`,
+        actorId,
         taskId: task.id,
         seq: task.seq,
         number: task.number,
@@ -870,6 +887,7 @@ export async function changeTaskProgress(taskId: string, actorId: string, progre
       taskId: task.id,
       seq: task.seq,
       number: task.number,
+      actorId,
     });
   } catch (e) {
     console.error(`[tasks] changeTaskProgress: pipeline-ul de notificare a eșuat pentru task ${taskId}`, e);
@@ -946,6 +964,7 @@ export async function addTaskComment(
       {
         title: taskLabel(task, task.title),
         body: `${actorName}: ${preview}`,
+        actorId,
         taskId: task.id,
         seq: task.seq,
         number: task.number,
@@ -961,6 +980,7 @@ export async function addTaskComment(
       seq: task.seq,
       number: task.number,
       lineLabel: "Comentariu",
+      actorId,
     });
   } catch (e) {
     console.error(`[tasks] addTaskComment: pipeline de notificare eșuat pentru task ${taskId}`, e);
@@ -1187,7 +1207,7 @@ export async function updateTask(taskId: string, actorId: string, input: UpdateT
 
   if (addedAssignees.length > 0) {
     const actorRow = await prisma.user.findUnique({ where: { id: actorId }, select: { name: true } }).catch(() => null);
-    await notifyTaskAssigned(taskId, addedAssignees, actorRow?.name ?? "Cineva");
+    await notifyTaskAssigned(taskId, addedAssignees, actorRow?.name ?? "Cineva", actorId);
   }
 
   // Compute diff for audit trail (best-effort, non-blocking)
@@ -1322,8 +1342,10 @@ export async function updateTask(taskId: string, actorId: string, input: UpdateT
             `Ora: ${formatTime(new Date(), DEFAULT_TZ)}`,
           ].join("\n");
 
+          const gate = await notifyGate(allRecipients, { taskId, actorId });
           await Promise.all([...allRecipients].map(async (uid) => {
             try {
+              if (!gate(uid, "telegram")) return;
               const chatId = await telegramChatFor(uid);
               if (!chatId) return;
               await sendMessage(chatId, text, taskOpenButton(task, taskId));
@@ -1336,6 +1358,7 @@ export async function updateTask(taskId: string, actorId: string, input: UpdateT
             {
               title: `${TASK_TYPE_RO[task.type]} modificat: ${taskLabel(task, task.title)}`,
               body: `de ${actorName}`,
+              actorId,
               taskId,
               seq: task.seq,
               number: task.number,
@@ -1412,12 +1435,13 @@ export async function checkTaskReminders(): Promise<{ checked: number; notified:
       const allRecipients = new Set<string>([task.creatorId, ...admins, ...(await observerRecipients("task.reminder"))]);
       if (task.assigneeId) allRecipients.add(task.assigneeId);
       const recipientIds = [...allRecipients];
+      const gate = await notifyGate(recipientIds, { taskId: task.id });
 
       // ── Telegram detaliat pentru asignat ─────────────────────────────────────
       let newReminderChatId: string | null = null;
       let newReminderMsgId: number | null = null;
 
-      if (task.assigneeId) {
+      if (task.assigneeId && gate(task.assigneeId, "telegram")) {
         const chatId = await telegramChatFor(task.assigneeId);
         if (chatId) {
           // Șterge reamintirea anterioară (best-effort)
@@ -1495,7 +1519,7 @@ export async function checkTaskReminders(): Promise<{ checked: number; notified:
       if (env.smtp.enabled) {
         const { sendTaskReminderEmail } = await import("../email");
         await Promise.all(
-          recipientIds.map(async (uid) => {
+          recipientIds.filter((uid) => gate(uid, "email")).map(async (uid) => {
             try {
               const u = await prisma.user.findUnique({ where: { id: uid }, select: { email: true, name: true } });
               if (u?.email) {
@@ -1539,6 +1563,7 @@ export async function notifyAttachmentTelegram(
   attUrl: string,
   attName: string,
   mimeType: string | null,
+  actorId: string | null = null,
 ): Promise<void> {
   try {
     const task = await prisma.task.findUnique({
@@ -1570,9 +1595,11 @@ export async function notifyAttachmentTelegram(
     const caption = `📎 <b>${escapeHtml(attName)}</b>\n${typeLabel} ${ref}: ${escapeHtml(task.title)}`;
     const keyboard = taskOpenButton(task, taskId);
     const isImage = mimeType?.startsWith("image/") && !mimeType.includes("svg");
+    const gate = await notifyGate(recipients, { taskId, actorId });
 
     for (const uid of recipients) {
       try {
+        if (!gate(uid, "telegram")) continue;
         const chatId = await telegramChatFor(uid);
         if (!chatId) continue;
         if (isImage) {

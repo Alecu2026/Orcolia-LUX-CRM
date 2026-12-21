@@ -7,7 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { DEMO } from "@/lib/demo";
 import { logAudit } from "@/lib/services/audit";
 import { getAutoNotify, getIssueMessages } from "@/lib/services/auto-notify";
-import { AUTO_NOTIFY_KINDS, sanitizeAutoNotify, type AutoNotifySettings } from "@/lib/auto-notify";
+import { AUTO_NOTIFY_KINDS, sanitizeAutoNotify } from "@/lib/auto-notify";
 import { diffFromDefaults, MSG_KEYS, MSG_LIMITS, MSG_STAGES, resolveIssueMessages, type IssueMessages } from "@/lib/issue-messages";
 
 type Res = { ok?: boolean; error?: string };
@@ -73,4 +73,3 @@ export async function saveIssueMessagesAction(messages: unknown): Promise<Res> {
   return { ok: true };
 }
 
-export type { AutoNotifySettings };

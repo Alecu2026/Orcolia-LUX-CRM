@@ -597,6 +597,32 @@ async function sendTicketResolvedEmailImpl(d: TicketResolvedEmailData): Promise<
   await transporter.sendMail({ from: env.smtp.from, to: d.to, subject, text, html });
 }
 
+export type TestNotificationEmailData = { to: string; name: string; url: string };
+
+/** Emailul de test din Setări → Notificările mele: arată utilizatorului că notificările îi ajung pe email. */
+async function sendTestNotificationEmailImpl(d: TestNotificationEmailData): Promise<void> {
+  const transporter = getTransporter();
+  if (!transporter) throw new Error("SMTP neconfigurat.");
+  const subject = "🔔 Notificare de test";
+  const text = [`Bună, ${d.name}.`, "", "Aceasta este o notificare de test din CRM: notificările îți ajung pe email.", `Setările tale de notificare: ${d.url}`].join("\n");
+  const html = `<!doctype html>
+<html lang="ro"><body style="margin:0;background:#f5f6f8;font-family:Segoe UI,Arial,sans-serif;color:#0f172a">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:24px 0">
+    <tr><td align="center">
+      <table role="presentation" width="100%" style="max-width:480px;background:#fff;border-radius:16px;overflow:hidden;border:1px solid #e2e8f0">
+        <tr><td style="background:${BRAND.brand};padding:20px 24px;color:#fff;font-size:18px;font-weight:700">🔔 Notificare de test</td></tr>
+        <tr><td style="padding:24px;font-size:15px;line-height:1.6">
+          <p style="margin:0 0 12px">Bună, <b>${escHtml(d.name)}</b>.</p>
+          <p style="margin:0 0 18px">Aceasta este o notificare de test din CRM: notificările îți ajung pe email.</p>
+          <a href="${escHtml(d.url)}" style="display:inline-block;background:${BRAND.brand};color:#fff;text-decoration:none;font-weight:600;padding:12px 22px;border-radius:12px">Setările mele de notificare</a>
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body></html>`;
+  await transporter.sendMail({ from: env.smtp.from, to: d.to, subject, text, html });
+}
+
 // ── Jurnal: fiecare trimitere de email intră în jurnal (cu tipul ei și destinatarul); fără SMTP configurat se notează „omis”. ──
 async function logged<D extends { to: string }>(d: D, meta: DeliveryMeta, send: (d: D) => Promise<void>): Promise<void> {
   if (!env.smtp.enabled) await logDelivery({ ...meta, channel: "EMAIL", status: "SKIPPED", to: d.to, error: "SMTP neconfigurat." });
@@ -620,5 +646,7 @@ export const sendPayerNotificationEmail = (d: PayerNotificationEmailData) =>
   logged(d, { kind: d.deliveryKind || "payer.campaign" }, sendPayerNotificationEmailImpl);
 export const sendTicketResolvedEmail = (d: TicketResolvedEmailData) =>
   logged(d, { kind: "ticket.resolved", toName: d.clientName, objectType: "ticket", objectId: idFromUrl(d.url, "portal/cereri"), objectName: d.ticketTitle }, sendTicketResolvedEmailImpl);
+export const sendTestNotificationEmail = (d: TestNotificationEmailData) =>
+  logged(d, { kind: "notify.test", toName: d.name }, sendTestNotificationEmailImpl);
 export const sendTicketMessageEmail = (d: TicketMessageEmailData) =>
   logged(d, { kind: "ticket.message", toName: d.clientName, objectType: "ticket", objectId: idFromUrl(d.url, "tickets"), objectName: d.ticketTitle }, sendTicketMessageEmailImpl);

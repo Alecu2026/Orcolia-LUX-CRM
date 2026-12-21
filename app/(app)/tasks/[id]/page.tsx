@@ -23,6 +23,8 @@ import ExecutionDateField from "@/app/components/ExecutionDateField";
 import TicketResolution from "@/app/components/TicketResolution";
 import { getT } from "@/lib/i18n/server-t";
 import { taskNo } from "@/lib/task-number";
+import TaskMuteButton from "@/app/components/TaskMuteButton";
+import { isTaskMuted } from "@/lib/queries/notify-prefs";
 
 export const dynamic = "force-dynamic";
 
@@ -98,7 +100,7 @@ export default async function TaskDetailPage({
 
   const { env } = await import("@/lib/env");
 
-  const [task, comments, users, teams, sections, projects, categories] = await Promise.all([
+  const [task, comments, users, teams, sections, projects, categories, muted] = await Promise.all([
     getTask(id),
     getTaskComments(id),
     userOptions(),
@@ -106,6 +108,7 @@ export default async function TaskDetailPage({
     sectionOptions(),
     projectOptions(),
     listCategories(),
+    can(user, "notify.self") ? isTaskMuted(user.id, id).catch(() => false) : false,
   ]);
 
   if (!task) notFound();
@@ -294,6 +297,11 @@ export default async function TaskDetailPage({
           {isOverdue && (
             <span className="rounded bg-st-cancelled/15 px-2 py-0.5 text-[11px] font-semibold text-st-cancelled">
               {tr("⏰ Întârziere {v1}", { v1: fmtDuration(overdueMs) })}
+            </span>
+          )}
+          {can(user, "notify.self") && (
+            <span className="ml-auto">
+              <TaskMuteButton taskId={task.id} initialMuted={muted} />
             </span>
           )}
         </div>

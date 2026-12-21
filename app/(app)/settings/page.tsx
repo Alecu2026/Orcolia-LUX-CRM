@@ -22,6 +22,10 @@ import { IconChevronRight } from "@/app/components/icons";
 import { NAV_META, sanitizeBottomNav } from "@/lib/nav-meta";
 import { teamNameMap } from "@/lib/services/meter-issues";
 import SecurityPanel from "@/app/components/SecurityPanel";
+import MyNotifyPrefsForm from "@/app/components/MyNotifyPrefsForm";
+import { myNotifyPrefs } from "@/lib/queries/notify-prefs";
+import { userOptions } from "@/lib/queries/users";
+import { teamOptions } from "@/lib/queries/teams";
 import { getSessionToken, hashToken } from "@/lib/session";
 import { getLocaleFromCookie } from "@/lib/i18n/locale-cookie";
 import { env } from "@/lib/env";
@@ -65,13 +69,35 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 /** Setările personale — pentru orice utilizator. */
 async function MyTab({ user }: { user: CurrentUser }) {
   const t = await getT();
-  const [settings, me] = await Promise.all([getSettings(user.id), prisma.user.findUnique({ where: { id: user.id }, select: { telegramChatId: true } })]);
+  // „Notificările mele” doar cu permisiunea „Își alege singur notificările interne”; fără ea, notificările le setează administratorul
+  const ownNotify = can(user, "notify.self");
+  const [settings, me, notifyPrefs, people, teams] = await Promise.all([
+    getSettings(user.id),
+    prisma.user.findUnique({ where: { id: user.id }, select: { telegramChatId: true, telegramAccounts: { select: { id: true }, take: 1 } } }),
+    ownNotify ? myNotifyPrefs(user.id) : null,
+    ownNotify ? userOptions() : [],
+    ownNotify ? teamOptions() : [],
+  ]);
   return (
     <>
       <MyProfileForm name={user.name} email={user.email} telegramChatId={me?.telegramChatId ?? null} />
       <SettingsForm settings={settings} />
       <InstallAppCard />
       <PushToggle />
+      {notifyPrefs ? (
+        <MyNotifyPrefsForm
+          initial={notifyPrefs}
+          people={people.filter((p) => p.id !== user.id).map((p) => ({ id: p.id, name: p.name }))}
+          teams={teams.map((tm) => ({ id: tm.id, name: tm.name }))}
+          telegramLinked={!!me?.telegramChatId || (me?.telegramAccounts.length ?? 0) > 0}
+          emailEnabled={env.smtp.enabled}
+        />
+      ) : (
+        <div className="card p-5" data-notify-admin-managed>
+          <h2 className="text-base font-bold">{t("Notificările mele")}</h2>
+          <p className="text-sm text-ink-soft">{t("Ce notificări primești și pe ce canale setează administratorul. Dacă primești prea multe, cere-i permisiunea „Își alege singur notificările interne”.")}</p>
+        </div>
+      )}
       <BottomNavSettings
         // paginile la care utilizatorul are acces (aceleași reguli ca meniul)
         available={NAV_META.filter((n) => !n.perm || (n.perm === "audit.view" ? isSuper(user) : can(user, n.perm as never))).map((n) => ({ href: n.href, labelKey: n.labelKey }))}

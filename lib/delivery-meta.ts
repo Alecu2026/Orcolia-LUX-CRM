@@ -46,6 +46,7 @@ export const KIND_LABEL: Record<string, string> = {
   "ticket.reply": "Răspuns la tichet (email)",
   "ticket.autoclose": "Tichet închis automat",
   "app.notification": "Notificare aplicație",
+  "notify.test": "Notificare de test (Setări → Notificările mele)",
 };
 export const KIND_OPTIONS = Object.entries(KIND_LABEL).map(([key, label]) => ({ key, label }));
 

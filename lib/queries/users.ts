@@ -18,6 +18,10 @@ export type UserRow = {
   notifyScope: string;
   notifyTeamIds: string[];
   notifyMemberIds: string[];
+  /** Preferința personală „Doar sarcinile mele” (Setări → Notificările mele): "MINE" sau null. */
+  notifyMode?: string | null;
+  /** Câte canale și-a oprit singur (Setări → Notificările mele). */
+  notifyOffChannels?: string[];
   taskViewScope: string;
   taskViewTeamIds: string[];
   taskViewMemberIds: string[];
@@ -43,6 +47,8 @@ const USER_SELECT = {
   notifyScope: true,
   notifyTeamIds: true,
   notifyMemberIds: true,
+  notifyMode: true,
+  notifyOffChannels: true,
   taskViewScope: true,
   taskViewTeamIds: true,
   taskViewMemberIds: true,

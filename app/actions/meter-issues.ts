@@ -8,7 +8,7 @@ import { prisma } from "@/lib/prisma";
 import { DEMO } from "@/lib/demo";
 import { logAudit } from "@/lib/services/audit";
 import { getIssueRules, teamNameMap, updateIssue } from "@/lib/services/meter-issues";
-import { ISSUE_KINDS, sanitizeIssueRules, type IssueDto, type IssueRules } from "@/lib/meter-issues";
+import { ISSUE_KINDS, sanitizeIssueRules, type IssueDto } from "@/lib/meter-issues";
 
 type Team = { id: string; name: string };
 
@@ -70,4 +70,3 @@ export async function saveMeterIssueRulesAction(rules: unknown): Promise<{ ok?: 
   return { ok: true };
 }
 
-export type { IssueRules };

@@ -6,6 +6,7 @@ import { sendPushToUser } from "../push";
 import { sendMessage, invisibleLink, type InlineButton } from "../telegram";
 import { logDelivery, withDeliveryMeta } from "../delivery-log";
 import { taskNoOf } from "../task-number";
+import { notifyGate, withoutMineOnly } from "./notify-gate";
 
 export type NotifyPayload = {
   title: string;
@@ -18,6 +19,8 @@ export type NotifyPayload = {
   number?: string | null;
   /** Corpul complet al emailului/tichetului — afișat în mesajul Telegram. */
   emailBody?: string;
+  /** Cine a făcut acțiunea (pentru „persoanele oprite” din preferințele destinatarilor). */
+  actorId?: string | null;
 };
 
 /**
@@ -28,9 +31,10 @@ export async function observerRecipients(eventKey: string): Promise<string[]> {
   if (DEMO) return [];
   const users = await prisma.user.findMany({
     where: { isActive: true, notifyEvents: { has: eventKey } },
-    select: { id: true },
+    select: { id: true, role: true, permissions: true, notifyMode: true },
   });
-  return users.map((u) => u.id);
+  // cine a ales „doar ale mele” nu mai primește notificări ca observator
+  return withoutMineOnly(users).map((u) => u.id);
 }
 
 export type AdminNotifyContext = {
@@ -51,13 +55,14 @@ export async function filteredAdminRecipients(ctx: AdminNotifyContext): Promise<
   if (DEMO) return [];
   const admins = await prisma.user.findMany({
     where: { isActive: true, role: "ADMIN" },
-    select: { id: true, notifyScope: true, notifyTeamIds: true, notifyMemberIds: true, notifyEvents: true },
+    select: { id: true, role: true, permissions: true, notifyScope: true, notifyTeamIds: true, notifyMemberIds: true, notifyEvents: true, notifyMode: true },
   });
 
   const teamSet = new Set((ctx.teamIds ?? []).filter((v): v is string => Boolean(v)));
   const memberSet = new Set((ctx.memberIds ?? []).filter((v): v is string => Boolean(v)));
 
-  const ids = admins
+  // cine a ales „doar ale mele” (Setări → Notificările mele) nu mai primește notificări ca administrator: alegerea lui are prioritate
+  const ids = withoutMineOnly(admins)
     .filter((a) => {
       if (a.notifyEvents.length > 0 && !ctx.eventKeys.some((k) => a.notifyEvents.includes(k))) {
         return false;
@@ -80,6 +85,7 @@ export async function filteredAdminRecipients(ctx: AdminNotifyContext): Promise<
  *  - in-app (tabel Notification, cu badge)
  *  - push web (telefon/desktop) dacă userul are abonament
  *  - Telegram dacă userul are chat legat
+ * Fiecare canal ține cont de preferințele destinatarului (canale oprite, sarcini și persoane oprite: lib/services/notify-gate.ts).
  */
 export function notifyUsers(userIds: string[], payload: NotifyPayload, opts: { telegram?: boolean } = {}): Promise<void> {
   // tot ce pleacă de aici (în aplicație, push, Telegram) se leagă în jurnal de sarcina din notificare
@@ -91,14 +97,17 @@ async function notifyUsersImpl(userIds: string[], payload: NotifyPayload, opts: 
     console.log("[notify] mod demo — notificare ignorată", payload.title);
     return;
   }
-  const ids = [...new Set(userIds.filter(Boolean))];
-  if (ids.length === 0) {
+  const all = [...new Set(userIds.filter(Boolean))];
+  if (all.length === 0) {
     console.log("[notify] niciun destinatar pentru:", payload.title);
     return;
   }
+  const gate = await notifyGate(all, { taskId: payload.taskId, actorId: payload.actorId });
+  const ids = all.filter((uid) => gate(uid, "inapp"));
+  if (ids.length < all.length) console.log(`[notify] in-app: ${all.length - ids.length} destinatari au oprit notificarea (preferințe personale)`);
 
   // 1) In-app
-  await prisma.notification
+  if (ids.length) await prisma.notification
     .createMany({
       data: ids.map((userId) => ({
         userId,
@@ -121,8 +130,8 @@ async function notifyUsersImpl(userIds: string[], payload: NotifyPayload, opts: 
 
   // 2) Push + Telegram (best-effort, în paralel)
   await Promise.all(
-    ids.map(async (uid) => {
-      try {
+    all.map(async (uid) => {
+      if (gate(uid, "push")) try {
         const res = await sendPushToUser(uid, {
           title: payload.title,
           body: payload.body ?? "",
@@ -132,7 +141,7 @@ async function notifyUsersImpl(userIds: string[], payload: NotifyPayload, opts: 
       } catch (e) {
         console.error(`[notify] push: eșuat pentru user ${uid}`, e);
       }
-      if (opts.telegram) {
+      if (opts.telegram && gate(uid, "telegram")) {
         try {
           const u = await prisma.user.findUnique({
             where: { id: uid },

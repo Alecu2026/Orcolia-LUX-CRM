@@ -150,6 +150,16 @@ model User {
   notifyTeamIds   String[] @db.ObjectId
   notifyMemberIds String[] @db.ObjectId
 
+  // --- Preferințele personale de notificare (Setări → Contul meu → Notificările mele), alese de utilizator; au prioritate față de ce a setat administratorul (vezi lib/services/notify-gate.ts) ---
+  // Canalele oprite: "inapp" | "push" | "telegram" | "email"; gol = toate pornite.
+  notifyOffChannels String[] @default([])
+  // "MINE" = doar sarcinile lui (create de el, asignate lui sau echipei lui), fără notificările de administrator / observator; gol = cum a setat administratorul.
+  notifyMode        String?
+  // Persoanele despre care nu vrea notificări (ce fac ele și sarcinile asignate lor), în afară de sarcinile asignate și lui.
+  mutedUserIds      String[] @db.ObjectId
+  // Sarcinile și cererile pentru care nu vrea nicio notificare, pe niciun canal.
+  mutedTaskIds      String[] @db.ObjectId
+
   // --- Ce task-uri/tichete VEDE (listă, Kanban, calendar, export, fișa individuală) ---
   // ALL = vede tot, ca până acum (implicit — niciun cont existent nu pierde acces la upgrade).
   // RESTRICTED = doar echipele din taskViewTeamIds și persoanele din taskViewMemberIds, PLUS
