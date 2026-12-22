@@ -4382,4 +4382,9 @@ export const RU: Record<string, string> = {
   "Pauze lungi, plafoane mici, odihnă după câteva mesaje. Cel mai sigur.": "Длинные паузы, низкие лимиты, отдых после нескольких сообщений. Самый безопасный.",
   "Pauze la jumătate, plafoane mai mari. Un compromis.": "Паузы вдвое короче, лимиты выше. Компромисс.",
   "Pe WhatsApp se aplică ritmul „Echilibrat”: numărul s-ar putea pierde definitiv dacă e blocat.": "В WhatsApp применяется темп «Сбалансированный»: номер можно потерять навсегда, если его заблокируют.",
+  "Astăzi": "Сегодня",
+  "Conversații": "Переписки",
+  "Caută o conversație…": "Поиск переписки…",
+  "Nicio conversație necitită.": "Нет непрочитанных переписок.",
+  "Nicio conversație găsită.": "Переписки не найдены.",
 };

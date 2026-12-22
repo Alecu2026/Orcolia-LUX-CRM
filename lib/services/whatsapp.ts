@@ -240,7 +240,7 @@ async function step(): Promise<number> {
     const providerId = await sendText(found.chatId, m.body);
     await typing(found.chatId, false);
     // msgRef: id-ul scurt, cu care se potrivesc confirmările de citire și răspunsurile primite la webhook (vezi wa-chat.ts)
-    await prisma.whatsappMessage.update({ where: { id: m.id }, data: { status: "SENT", sentAt: new Date(), providerId, msgRef: providerId ? shortMsgId(providerId) || null : null, error: null } });
+    await prisma.whatsappMessage.update({ where: { id: m.id }, data: { status: "SENT", sentAt: new Date(), error: null, ...(providerId ? { providerId, msgRef: shortMsgId(providerId) || undefined } : {}) } });
     await log("SENT", { providerId });
     await journal("SENT", null);
     // apare și în conversația din „Mesaje”; o greșeală aici nu strică trimiterea

@@ -139,8 +139,30 @@ export async function typing(chatId: string, on: boolean): Promise<void> {
 export async function sendText(chatId: string, text: string): Promise<string | null> {
   const res = await call("/api/sendText", { body: { session: env.whatsapp.session, chatId, text }, timeout: 30_000 });
   if (!res.ok) throw await failure(res);
-  const j = (await res.json().catch(() => ({}))) as { id?: string | { _serialized?: string; id?: string } };
-  return typeof j.id === "string" ? j.id : (j.id?._serialized ?? j.id?.id ?? null);
+  return findMessageId(await res.json().catch(() => null));
+}
+
+/** Id-ul mesajului din răspunsul la trimitere. Forma diferă între versiuni (text, obiect cu _serialized, cheia din _data), așa că se caută în toate locurile cunoscute, apoi orice text de forma „true_373…@c.us_ABC”. */
+export function findMessageId(j: unknown): string | null {
+  if (!j || typeof j !== "object") return null;
+  const o = j as { id?: unknown; key?: { id?: unknown }; _data?: { key?: { id?: unknown }; id?: unknown } };
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  const id = o.id;
+  const direct = str(id) ?? (id && typeof id === "object" ? (str((id as { _serialized?: unknown })._serialized) ?? str((id as { id?: unknown }).id)) : null);
+  if (direct) return direct;
+  const key = str(o.key?.id) ?? str(o._data?.key?.id);
+  if (key) return key;
+  const FULL = /^(true|false)_[^_\s]+@[a-z.]+_[A-Za-z0-9]+$/;
+  const seen: unknown[] = [];
+  const walk = (v: unknown, depth: number): string | null => {
+    if (depth > 4 || v == null || seen.includes(v)) return null;
+    if (typeof v === "string") return FULL.test(v) ? v : null;
+    if (typeof v !== "object") return null;
+    seen.push(v);
+    for (const x of Object.values(v)) { const f = walk(x, depth + 1); if (f) return f; }
+    return null;
+  };
+  return walk(j, 0);
 }
 
 // ── primirea mesajelor: WAHA trimite fiecare mesaj (primit sau trimis) și confirmările de citire la /api/whatsapp/webhook ──

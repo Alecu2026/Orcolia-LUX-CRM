@@ -86,12 +86,47 @@ async function trackReply(phone: string, at: Date, body: string): Promise<void> 
   if (noDelivered.length) await prisma.whatsappMessage.updateMany({ where: { id: { in: noDelivered } }, data: { deliveredAt: at } });
 }
 
+const PLACEHOLDER = /^crm\d+$/;
+const SAME_MS = 3 * 60_000;
+
+/**
+ * Același mesaj trimis, venit de două ori sub id-uri diferite: din coadă îl salvăm noi (uneori fără id, atunci „crm123…”), iar serviciul îl anunță apoi cu id-ul lui.
+ * Dacă există deja unul cu același text, în aceeași conversație și în aceleași minute, nu se mai creează un al doilea; marcajul „crm…” primește id-ul real.
+ */
+async function sameOutgoing(msgId: string, chatId: string, body: string, at: Date): Promise<boolean> {
+  const near = await prisma.waMsg.findMany({ where: { chatId, fromMe: true, deleted: false, at: { gte: new Date(at.getTime() - SAME_MS), lte: new Date(at.getTime() + SAME_MS) } }, take: 20 });
+  const twin = near.find((m) => m.body === body.slice(0, 4000) && m.msgId !== msgId && (PLACEHOLDER.test(m.msgId) || PLACEHOLDER.test(msgId)));
+  if (!twin) return false;
+  if (PLACEHOLDER.test(twin.msgId) && !PLACEHOLDER.test(msgId)) await prisma.waMsg.update({ where: { id: twin.id }, data: { msgId } }).catch(() => undefined);
+  return true;
+}
+
+/**
+ * Leagă mesajul trimis de CRM (WhatsappMessage) de mesajul din WhatsApp: același număr, același text, în aceleași minute. Fără legătura asta confirmările „ajuns / citit”
+ * nu ajung la statistica campaniei. Merge și când răspunsul la trimitere n-a conținut id-ul mesajului.
+ */
+async function linkOutgoing(msgId: string, fullId: string | null, phone: string, body: string, at: Date, ack: number): Promise<boolean> {
+  if (PLACEHOLDER.test(msgId)) return false;
+  if (await prisma.whatsappMessage.count({ where: { msgRef: msgId } })) return true;
+  const rows = await prisma.whatsappMessage.findMany({ where: { to: phone, status: { in: ["SENDING", "SENT"] }, AND: [unset("msgRef")] }, orderBy: { createdAt: "desc" }, take: 30 });
+  const gap = (r: { sentAt: Date | null }) => (r.sentAt ? Math.abs(r.sentAt.getTime() - at.getTime()) : 0);
+  const hit = rows.filter((r) => r.body.trim() === body.trim() && gap(r) <= SAME_MS).sort((a, b) => gap(a) - gap(b))[0];
+  if (!hit) return false;
+  const now = new Date();
+  await prisma.whatsappMessage.update({
+    where: { id: hit.id },
+    data: { msgRef: msgId, ...(fullId && !hit.providerId ? { providerId: fullId } : {}), ...(ack > 0 ? { ack } : {}), ...(ack >= 2 && !hit.deliveredAt ? { deliveredAt: now } : {}), ...(ack >= 3 && !hit.readAt ? { readAt: now } : {}) },
+  });
+  return true;
+}
+
 /** Un eveniment `message.any` de la WAHA → salvat. Întoarce ce s-a făcut (pentru jurnal / teste). */
 export async function ingestWahaMessage(p: Payload, opts: { name?: string | null; userName?: string | null } = {}): Promise<"saved" | "skipped" | "duplicate"> {
   const fromMe = Boolean(p.fromMe);
   // Conversația e cealaltă parte: la mesajele trimise „to”; dacă lipsește, se ia din cheia mesajului.
-  const jid = (v: unknown) => (typeof v === "string" && JID.test(v) ? v : "");
-  let chatId = jid(fromMe ? p.to : p.from) || jid(p._data?.key?.remoteJid) || String((fromMe ? p.to : p.from) ?? "");
+  // aceeași persoană poate veni ca „…@c.us” sau „…@s.whatsapp.net”: conversația e una singură (@c.us)
+  const jid = (v: unknown) => (typeof v === "string" && JID.test(v) ? v.replace(/@s\.whatsapp\.net$/, "@c.us") : "");
+  let chatId = jid(fromMe ? p.to : p.from) || jid(p._data?.key?.remoteJid) || (fromMe ? jid(p.from) : "") || String((fromMe ? p.to : p.from) ?? "");
   // WhatsApp dă uneori „identificatorul ascuns” (@lid) în loc de număr: dacă numărul vine în alt câmp, conversația rămâne una singură (@c.us)
   const alt = digitsPhone(p._data?.key?.remoteJidAlt) ?? digitsPhone(p._data?.key?.senderPn);
   if (/@lid$/.test(chatId) && alt) chatId = `${alt.slice(1)}@c.us`;
@@ -103,6 +138,11 @@ export async function ingestWahaMessage(p: Payload, opts: { name?: string | null
   if (!body) return "skipped"; // reacții, mesaje de sistem
   const at = new Date((Number(p.timestamp) || Date.now() / 1000) * 1000);
   if (await prisma.waMsg.findUnique({ where: { msgId }, select: { id: true } })) return "duplicate";
+  const phone = digitsPhone(chatId) ?? alt;
+  if (fromMe && (await sameOutgoing(msgId, chatId, body, at))) {
+    if (phone) await linkOutgoing(msgId, fullMsgId(p.id), phone, body, at, typeof p.ack === "number" ? p.ack : 0).catch(() => undefined);
+    return "duplicate";
+  }
   // un mesaj deja salvat nu mai descarcă poza a doua oară
   const img = kind === "image" || kind === "video" || kind === "audio" ? await fetchMedia(p.media?.url, mime, kind) : null;
   try {
@@ -115,7 +155,7 @@ export async function ingestWahaMessage(p: Payload, opts: { name?: string | null
     await prisma.waMedia.createMany({ data: parts }).catch(() => prisma.waMsg.update({ where: { msgId }, data: { mediaMime: null } }).catch(() => undefined));
   }
 
-  const phone = digitsPhone(chatId) ?? alt;
+  if (fromMe && phone) await linkOutgoing(msgId, fullMsgId(p.id), phone, body, at, typeof p.ack === "number" ? p.ack : 0).catch((e) => console.error("[whatsapp] legătură:", (e as Error).message));
   if (!fromMe && phone) await trackReply(phone, at, body).catch((e) => console.error("[whatsapp] răspuns:", (e as Error).message));
 
   const push = fromMe ? null : ((p._data?.pushName || p._data?.notifyName || "").trim() || null);
@@ -155,6 +195,12 @@ export async function ingestWahaAck(p: { id?: unknown; fromMe?: boolean; ack?: n
   if (!(await prisma.whatsappMessage.count({ where: { msgRef } }))) {
     const late = await prisma.whatsappMessage.findMany({ where: { providerId: { endsWith: `_${msgRef}` }, createdAt: { gte: new Date(Date.now() - 3 * 86_400_000) } }, select: { id: true }, take: 5 });
     if (late.length) await prisma.whatsappMessage.updateMany({ where: { id: { in: late.map((x) => x.id) } }, data: { msgRef } });
+    else {
+      // trimiterea nu ne-a dat id-ul: mesajul se recunoaște după conversația și textul lui, din ce a salvat webhook-ul
+      const saved = await prisma.waMsg.findUnique({ where: { msgId: msgRef } });
+      const phone = saved && saved.fromMe ? digitsPhone(saved.chatId) : null;
+      if (saved && phone) await linkOutgoing(msgRef, saved.fullId, phone, saved.body, saved.at, 0).catch(() => undefined);
+    }
   }
   const r = await prisma.whatsappMessage.updateMany({ where: { msgRef, AND: [more] }, data: { ack } });
   if (ack >= 2) await prisma.whatsappMessage.updateMany({ where: { msgRef, AND: [unset("deliveredAt")] }, data: { deliveredAt: now } });
