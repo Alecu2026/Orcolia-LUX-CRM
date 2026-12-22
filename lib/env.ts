@@ -78,6 +78,8 @@ export const env = {
     dailyLimit: Math.max(1, int("WAHA_DAILY_LIMIT", 200)),
     // Adresa la care WAHA trimite mesajele primite și confirmările de citire. Implicit adresa publică a CRM-ului; dacă WAHA nu o ajunge (același server, Docker), pune adresa internă (ex. http://172.17.0.1:3000/api/whatsapp/webhook).
     webhookUrl: optional("WAHA_WEBHOOK_URL").replace(/\/+$/, ""),
+    // Codul cu care alte aplicații trimit mesaje prin POST /api/whatsapp/send (antet Authorization: Bearer …). Fără el, trimiterea din afară e oprită.
+    apiToken: optional("WHATSAPP_API_TOKEN"),
     get enabled() {
       return Boolean(process.env.WAHA_URL || process.env.WAHA_API_KEY);
     },

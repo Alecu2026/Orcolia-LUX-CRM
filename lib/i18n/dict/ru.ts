@@ -4387,4 +4387,5 @@ export const RU: Record<string, string> = {
   "Caută o conversație…": "Поиск переписки…",
   "Nicio conversație necitită.": "Нет непрочитанных переписок.",
   "Nicio conversație găsită.": "Переписки не найдены.",
+  "Altă aplicație (API)": "Другое приложение (API)",
 };

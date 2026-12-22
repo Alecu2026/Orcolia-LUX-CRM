@@ -56,8 +56,9 @@ export const CAMPAIGN_SOURCES: Record<string, string> = {
   clients: "Notificare clienți",
   campaign: "Campanie către conversații",
   page: "Pagina WhatsApp",
+  api: "Altă aplicație (API)",
 };
-export const sourceKey = (source: string | null | undefined): string => (source === "payers" || source === "clients" || source === "campaign" ? source : "page");
+export const sourceKey = (source: string | null | undefined): string => (source === "payers" || source === "clients" || source === "campaign" || source === "api" ? source : "page");
 
 export const CAMPAIGN_FILTERS = [
   { value: "", label: "Toți" },

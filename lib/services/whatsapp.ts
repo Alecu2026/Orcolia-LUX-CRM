@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { prisma } from "../prisma";
 import { env } from "../env";
 import { DEMO } from "../demo";
@@ -63,6 +64,46 @@ export async function enqueueWhatsapp(user: { id: string; name: string }, input:
   }
   if (!rows.length) return { ok: false, error: "Niciun număr valid între destinatari." };
   await prisma.whatsappMessage.createMany({ data: rows.map((r) => ({ ...r, status: "QUEUED", campaignId, userId: user.id, userName: user.name })) });
+  kick();
+  return { ok: true, queued: rows.length, skipped, campaignId };
+}
+
+export type ApiItem = { phone: string; text: string; name: string | null };
+
+/**
+ * Mesaje primite de la o altă aplicație (POST /api/whatsapp/send): fiecare cu numărul și textul lui. Pleacă din aceeași coadă, în ritmul setat pe server.
+ * Cu o cheie de idempotență (antet Idempotency-Key), aceeași cerere trimisă a doua oară nu pune mesajele din nou în coadă.
+ */
+export async function enqueueApi(items: ApiItem[], key?: string | null): Promise<(QueueResult & { duplicate?: boolean }) | { ok: false; error: string }> {
+  if (DEMO) return { ok: false, error: "Mod demo: conectează o bază de date." };
+  if (!items.length) return { ok: false, error: "Niciun mesaj de trimis." };
+  if (items.length > MAX_PER_BATCH) return { ok: false, error: "Cel mult 500 de mesaje într-o cerere." };
+  const campaignId = key ? `api-${createHash("sha1").update(key).digest("hex").slice(0, 20)}` : `api-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  if (key) {
+    const have = await prisma.whatsappMessage.count({ where: { campaignId } });
+    if (have) return { ok: true, queued: have, skipped: [], campaignId, duplicate: true };
+  }
+  const skipped: { who: string; reason: string }[] = [];
+  const seen = new Set<string>();
+  const rows: { to: string; toName: string | null; body: string }[] = [];
+  for (const it of items) {
+    // un câmp poate avea mai multe numere („069123456, 079654321”): fiecare primește mesajul
+    const phones = phonesOf(it.phone);
+    const text = clean(it.text);
+    if (!phones.length) { skipped.push({ who: it.phone.slice(0, 40), reason: "Număr invalid" }); continue; }
+    for (const phone of phones) {
+      if (!text) { skipped.push({ who: phone, reason: "Mesaj gol" }); continue; }
+      if (text.length > MAX_BODY) { skipped.push({ who: phone, reason: "Mesaj prea lung (maxim 1000 de caractere)" }); continue; }
+      const body = personalize(text, it.name);
+      if (!body) { skipped.push({ who: phone, reason: "Mesaj gol" }); continue; }
+      const dedupe = `${phone}\n${body}`;
+      if (seen.has(dedupe)) { skipped.push({ who: phone, reason: "Mesaj repetat" }); continue; }
+      seen.add(dedupe);
+      rows.push({ to: phone, toName: it.name, body });
+    }
+  }
+  if (!rows.length) return { ok: false, error: "Niciun mesaj valid." };
+  await prisma.whatsappMessage.createMany({ data: rows.map((r) => ({ ...r, status: "QUEUED", campaignId, source: "api", userName: "API" })) });
   kick();
   return { ok: true, queued: rows.length, skipped, campaignId };
 }

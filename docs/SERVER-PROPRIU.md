@@ -65,6 +65,7 @@ Fișier `.env` în rădăcina proiectului (model: `.env.example`). Cele esenția
 | `SESSION_SECRET` | semnarea sesiunilor (șir lung, aleator) |
 | `NEXT_PUBLIC_APP_URL` | adresa publică, ex. `https://crm.dns.accahul.md` (se coace la build) |
 | `CRON_SECRET` | protejează joburile programate (secțiunea 4) |
+| `WHATSAPP_API_TOKEN` | codul pentru trimiterea de mesaje WhatsApp din alte aplicații (`docs/API-WHATSAPP.md`) |
 | `SMS_HTTP_URL`, `sms_token` | gateway SMS (`https://node.dns.accahul.md/sms`) |
 | `CALL_HTTP_URL` | gateway apeluri (`https://node.dns.accahul.md/call`); tokenul de apeluri e `CALL_HTTP_TOKEN` sau, dacă lipsește, `sms_token` |
 | `CRM_TOKEN` | tokenul webhook-ului PBX Moldcell (`/api/pbx`) |

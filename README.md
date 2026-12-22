@@ -29,6 +29,7 @@ La prima accesare a `/login`, dacă baza e goală, aplicația cere crearea **con
 | `SESSION_SECRET`, `SESSION_TTL_DAYS` | sesiune (implicit 180 zile) |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` | bot Telegram |
 | `CRON_SECRET` | protejează jobul de remindere |
+| `WHATSAPP_API_TOKEN` | codul cu care alte aplicații trimit mesaje WhatsApp (`POST /api/whatsapp/send`, vezi `docs/API-WHATSAPP.md`) |
 | `SMTP_*`, `EMAIL_FROM` | trimitere email |
 | `CRM_TOKEN` | cheia (crm_token) a integrării PBX Moldcell — webhook `/api/pbx`, pagina PBX |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `SMS_FROM` sau `SMS_HTTP_URL`, `SMS_HTTP_TOKEN` | trimitere SMS (pagina Notificări plătitori) |
